@@ -10,6 +10,7 @@ import 'model_loading/animal_detection_models.dart';
 import 'types.dart';
 import 'util/image_check.dart';
 import 'util/image_utils.dart';
+import 'util/serial_queue.dart';
 
 class _AnimalIsolateStartupData {
   const _AnimalIsolateStartupData({
@@ -411,7 +412,7 @@ class AnimalDetector {
       return;
     }
 
-    workerReceivePort.listen((message) async {
+    Future<void> handleRequest(Object? message) async {
       if (message is! Map) return;
       final id = message['id'] as int?;
       final op = message['op'] as String?;
@@ -484,7 +485,14 @@ class AnimalDetector {
       } catch (error, stackTrace) {
         mainSendPort.send({'id': id, 'error': '$error\n$stackTrace'});
       }
-    });
+    }
+
+    // One request at a time: the models reuse their input buffers, so a request
+    // that starts while another is running would change that one's image.
+    final SerialQueue queue = SerialQueue();
+    workerReceivePort.listen(
+      (message) => queue.add(() => handleRequest(message)),
+    );
   }
 }
 
