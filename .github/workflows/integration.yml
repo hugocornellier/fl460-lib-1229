@@ -130,8 +130,35 @@ jobs:
             -d web-server --browser-name=chrome \
             || { cat build/integration_response_data.json || true; exit 1; }
 
+  # The package ships no ensemble models, so ensemble_compiled_test.dart runs
+  # three tiny ones made here (about 3 KB each).
+  ensemble-test-models:
+    name: Ensemble Test Models
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make the models
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tf"
+          for try in 1 2 3; do
+            "$RUNNER_TEMP/tf/bin/pip" install -q tensorflow-cpu && break
+            if [ "$try" -eq 3 ]; then echo "::error::pip install tensorflow-cpu failed 3 times"; exit 1; fi
+            echo "::warning::pip install attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
+          "$RUNNER_TEMP/tf/bin/python" example/integration_test/make_ensemble_models.py example/integration_test/test_images
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images/ensemble_*.tflite
+          if-no-files-found: error
+
   integration-macos:
     name: Integration macOS (${{ matrix.flutter-channel }})
+    needs: ensemble-test-models
     runs-on: macos-15
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
     timeout-minutes: 120
@@ -167,6 +194,13 @@ jobs:
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
+
+      # The three tiny models for ensemble_compiled_test.dart.
+      - name: Get the ensemble test models
+        uses: actions/download-artifact@v8
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images
 
       - name: Cache model files
         uses: actions/cache@v6
@@ -218,6 +252,7 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            ensemble_compiled_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -243,6 +278,7 @@ jobs:
 
   integration-ios:
     name: Integration iOS (${{ matrix.flutter-channel }})
+    needs: ensemble-test-models
     runs-on: macos-15
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
     timeout-minutes: 180
@@ -270,6 +306,13 @@ jobs:
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
+
+      # The three tiny models for ensemble_compiled_test.dart.
+      - name: Get the ensemble test models
+        uses: actions/download-artifact@v8
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images
 
       - name: Cache model files
         uses: actions/cache@v6
@@ -322,7 +365,7 @@ jobs:
           # the stream is connected (flutter_litert's scripts/ios_simulator_launch).
           launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
           export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
-          for test_file in species_test.dart model_loading_integration_test.dart detect_error_test.dart overlapping_calls_test.dart; do
+          for test_file in species_test.dart model_loading_integration_test.dart detect_error_test.dart overlapping_calls_test.dart ensemble_compiled_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
             echo "::group::iOS $test_file (attempt $attempt/$max)"
@@ -349,6 +392,7 @@ jobs:
 
   integration-android:
     name: Integration Android (${{ matrix.flutter-channel }})
+    needs: ensemble-test-models
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
     timeout-minutes: 120
@@ -385,6 +429,13 @@ jobs:
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
+
+      # The three tiny models for ensemble_compiled_test.dart.
+      - name: Get the ensemble test models
+        uses: actions/download-artifact@v8
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images
 
       - name: Cache model files
         uses: actions/cache@v6
@@ -512,6 +563,7 @@ jobs:
 
   integration-linux:
     name: Integration Linux (${{ matrix.flutter-channel }})
+    needs: ensemble-test-models
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
     timeout-minutes: 120
@@ -559,6 +611,13 @@ jobs:
           path: example/.dart_tool/hooks_runner/shared
           key: opencv-native-linux-dartcv4-${{ steps.dartcv4.outputs.version }}-${{ hashFiles('example/pubspec.yaml') }}
           restore-keys: opencv-native-linux-dartcv4-${{ steps.dartcv4.outputs.version }}-
+
+      # The three tiny models for ensemble_compiled_test.dart.
+      - name: Get the ensemble test models
+        uses: actions/download-artifact@v8
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images
 
       - name: Cache model files
         uses: actions/cache@v6
@@ -608,6 +667,7 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            ensemble_compiled_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -633,6 +693,7 @@ jobs:
 
   integration-windows:
     name: Integration Windows (${{ matrix.flutter-channel }})
+    needs: ensemble-test-models
     runs-on: windows-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
     timeout-minutes: 120
@@ -704,6 +765,13 @@ jobs:
           key: opencv-native-windows-dartcv4-${{ steps.dartcv4.outputs.version }}-${{ hashFiles('example/pubspec.yaml') }}
           restore-keys: opencv-native-windows-dartcv4-${{ steps.dartcv4.outputs.version }}-
 
+      # The three tiny models for ensemble_compiled_test.dart.
+      - name: Get the ensemble test models
+        uses: actions/download-artifact@v8
+        with:
+          name: ensemble-test-models
+          path: example/integration_test/test_images
+
       - name: Cache model files
         uses: actions/cache@v6
         with:
@@ -753,6 +821,7 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            ensemble_compiled_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do

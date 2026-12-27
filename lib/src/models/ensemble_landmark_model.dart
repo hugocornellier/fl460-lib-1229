@@ -226,9 +226,9 @@ class EnsembleLandmarkModelBase {
     final outputLen = numLandmarks * 2;
 
     for (final (pool, crop, size) in [
-      (_pool256!, crop256, _size256),
-      (_pool320!, crop320, _size320),
-      (_pool384!, crop384, _size384),
+      (_pool256, crop256, _size256),
+      (_pool320, crop320, _size320),
+      (_pool384, crop384, _size384),
     ]) {
       for (final scale in _scales) {
         final scaled = _scaleCrop(crop, scale, size);
@@ -327,7 +327,7 @@ class EnsembleLandmarkModelBase {
   }
 
   Future<List<double>> _runModelRaw(
-    InterpreterPool pool,
+    InterpreterPool? pool,
     cv.Mat crop,
     int inputSize,
     int outputLen,
@@ -344,7 +344,7 @@ class EnsembleLandmarkModelBase {
         return List<double>.generate(outputLen, (i) => raw[i].clamp(0.0, 1.0));
       });
     }
-    return pool.withInterpreter((interpreter, isolateInterpreter) async {
+    return pool!.withInterpreter((interpreter, isolateInterpreter) async {
       // Converted straight into a flat buffer and handed to TFLite as a
       // ByteBuffer. This runner allocated its nested tensor per call, the same
       // pattern that cost roughly 290 ms/frame in LandmarkModelRunnerBase.
