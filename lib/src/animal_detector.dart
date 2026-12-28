@@ -58,6 +58,27 @@ class _AnimalIsolateStartupData {
 /// run there, matching the execution model used by the object, face, pose, and
 /// hand detection packages.
 class AnimalDetector {
+  // The version in pubspec.yaml. A unit test compares the two.
+  static const String _packageVersion = '5.0.3';
+  static const String _pipelineVersion = 'pipeline_v1';
+
+  /// Version key for the default animal detection pipeline.
+  ///
+  /// Downstream caches can use this to invalidate stored detections when model
+  /// weights, preprocessing, post-processing, thresholds, or coordinate
+  /// conventions change.
+  static const String modelVersion =
+      'animal_detection:$_packageVersion:poseModel=rtmpose:pose=true:'
+      '$_pipelineVersion';
+
+  /// Builds a version key for a specific animal detector configuration.
+  static String modelVersionFor({
+    AnimalPoseModel poseModel = AnimalPoseModel.rtmpose,
+    bool enablePose = true,
+  }) =>
+      'animal_detection:$_packageVersion:poseModel=${poseModel.name}:'
+      'pose=$enablePose:$_pipelineVersion';
+
   /// Creates an uninitialized detector with the requested pipeline settings.
   AnimalDetector({
     this.poseModel = AnimalPoseModel.rtmpose,
