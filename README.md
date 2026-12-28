@@ -833,24 +833,224 @@ final animals = await detector.detectFromMat(
 
 ## Live Camera Detection
 
-For real-time detection, pass each `camera` package image directly to the
-detector. Packing happens on the caller, while color conversion, rotation,
-downscaling, and inference stay in the detector worker isolate.
+Pass each frame of the [`camera`](https://pub.dev/packages/camera) package to
+`detectFromCameraImage`. Color conversion, rotation, downscaling and inference run
+off the UI thread.
 
-```dart
-final animals = await detector.detectFromCameraImage(
-  cameraImage,
-  rotation: rotation,
-  maxDim: 640,
-);
+### Camera packages
+
+```yaml
+dependencies:
+  camera: 0.12.1          # 0.12.2 shows the iOS front camera upside down in landscape
+  camera_desktop: ^3.1.0  # camera streaming on macOS, Windows and Linux
 ```
 
-On desktop, the frame's byte order (BGRA or RGBA) is read from
-`CameraImage.format.raw`, so the same call works with camera_desktop 1.x,
-2.x and 3.x. Pass `isBgra` only to override it.
+Without [`camera_desktop`](https://pub.dev/packages/camera_desktop), `startImageStream` throws an `UnimplementedError` on desktop.
 
-For lower-level integrations, use `prepareCameraFrame(...)` followed by
-`detectFromCameraFrame(...)`.
+### Camera permissions
+
+- **iOS**, in `ios/Runner/Info.plist`, and **macOS**, in `macos/Runner/Info.plist`:
+
+  ```xml
+  <key>NSCameraUsageDescription</key>
+  <string>Say here why your app uses the camera.</string>
+  ```
+
+- **macOS**, in both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`:
+
+  ```xml
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  ```
+
+- **Android**: the `camera` plugin adds this permission to your app by itself. Add it to `android/app/src/main/AndroidManifest.xml` if you want it to be visible there:
+
+  ```xml
+  <uses-permission android:name="android.permission.CAMERA" />
+  ```
+
+`CameraController.initialize()` asks the user for the permission.
+
+### Production pipeline
+
+A complete screen. It drops the frames it cannot keep up with, turns each frame
+upright, and draws the results on the preview:
+
+```dart
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:animal_detection/animal_detection.dart';
+
+class LiveCameraScreen extends StatefulWidget {
+  const LiveCameraScreen({super.key});
+
+  @override
+  State<LiveCameraScreen> createState() => _LiveCameraScreenState();
+}
+
+class _LiveCameraScreenState extends State<LiveCameraScreen> {
+  final _throttle = FrameThrottle(); // runs one frame at a time, drops the rest
+  AnimalDetector? _detector;
+  CameraController? _controller;
+  List<Animal> _animals = const [];
+  Size _imageSize = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    final detector = await AnimalDetector.create();
+    final cameras = await availableCameras();
+    final controller = CameraController(
+      cameras.first,
+      ResolutionPreset.medium,
+      enableAudio: false,
+      // Prevents JPEG frames on Android. Ignored on desktop.
+      imageFormatGroup: ImageFormatGroup.yuv420,
+    );
+    await controller.initialize();
+    if (!mounted) {
+      await controller.dispose();
+      await detector.dispose();
+      return;
+    }
+    setState(() {
+      _detector = detector;
+      _controller = controller;
+    });
+    await controller.startImageStream(_onFrame);
+  }
+
+  void _onFrame(CameraImage image) {
+    final detector = _detector;
+    final controller = _controller;
+    if (detector == null || controller == null) return;
+    _throttle.run(() async {
+      try {
+        final camera = controller.description;
+        // Null on desktop, where frames are already upright.
+        final rotation = rotationForFrame(
+          width: image.width,
+          height: image.height,
+          sensorOrientation: camera.sensorOrientation,
+          isFrontCamera: camera.lensDirection == CameraLensDirection.front,
+          deviceOrientation: controller.value.deviceOrientation,
+        );
+        final animals = await detector.detectFromCameraImage(
+          image,
+          rotation: rotation,
+          maxDim: 640,
+        );
+        // The results are in the coordinates of this size, not of the raw image.
+        final imageSize = detectionSize(
+          width: image.width,
+          height: image.height,
+          rotation: rotation,
+          maxDim: 640,
+        );
+        if (!mounted) return;
+        setState(() {
+          _animals = animals;
+          _imageSize = imageSize;
+        });
+      } catch (error) {
+        debugPrint('Frame failed: $error');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _detector?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    // Only the front camera of Android needs a mirrored overlay.
+    final mirror =
+        Theme.of(context).platform == TargetPlatform.android &&
+        controller.description.lensDirection == CameraLensDirection.front;
+    return Center(
+      child: CameraPreview(
+        controller,
+        child: CustomPaint(painter: BoxPainter(_animals, _imageSize, mirror)),
+      ),
+    );
+  }
+}
+
+class BoxPainter extends CustomPainter {
+  BoxPainter(this.animals, this.imageSize, this.mirror);
+
+  final List<Animal> animals;
+  final Size imageSize;
+  final bool mirror;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (imageSize.isEmpty) return;
+    final transform = CoverFitTransform.cover(
+      sourceWidth: imageSize.width,
+      sourceHeight: imageSize.height,
+      viewWidth: size.width,
+      viewHeight: size.height,
+      mirror: mirror,
+    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = Colors.greenAccent;
+    for (final animal in animals) {
+      final box = animal.boundingBox;
+      canvas.drawRect(
+        Rect.fromPoints(
+          transform.map(box.left, box.top),
+          transform.map(box.right, box.bottom),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(BoxPainter old) =>
+      old.animals != animals ||
+      old.imageSize != imageSize ||
+      old.mirror != mirror;
+}
+```
+
+- `maxDim: 640` shrinks the frame before inference. The model input is smaller than a full camera frame, so little is lost.
+- Without `FrameThrottle`, frames queue up and the overlay falls further and further behind the picture.
+- `FpsCounter` measures the frame rate, if you want to show it.
+- The byte order of desktop frames (BGRA or RGBA) is read from `CameraImage.format.raw`. Pass `isBgra` only to override it.
+- `prepareCameraFrame(...)` followed by `detectFromCameraFrame(...)` does the same work in two steps, for when you need the packed frame yourself.
+
+### The example app is the reference implementation
+
+The [example app](https://pub.dev/packages/animal_detection/example) ships a complete, working live-camera screen
+and is the best place to see these pieces used together in real code:
+
+- frame throttling and FPS reporting
+- orientation handling across all four device orientations
+- front/back camera switching with correct mirroring
+- cover-fit overlay mapping via `CoverFitTransform`
+- running inference off the UI thread in a detection isolate
+
+`face_detection_tflite`, `pose_detection`, `hand_detection`, `object_detection`,
+`animal_detection`, `cat_detection` and `dog_detection` all follow the same
+structure, so the pattern transfers directly between them. See the
+[Live camera](https://pub.dev/packages/flutter_litert#live-camera) section of
+`flutter_litert` for the underlying helpers.
 
 ## Background Isolates
 
