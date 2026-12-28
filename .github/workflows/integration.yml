@@ -202,6 +202,23 @@ jobs:
           name: ensemble-test-models
           path: example/integration_test/test_images
 
+      # Cache the dartcv4 native build (OpenCV) as the Linux and Windows jobs do:
+      # `dart run` runs its build hook, about 9 minutes cold on macos-15.
+      - name: Read the resolved dartcv4 version
+        id: dartcv4
+        shell: bash
+        run: |
+          version=$(awk '/^  dartcv4:/{f=1} f && /version:/{gsub(/"/, "", $2); print $2; exit}' example/pubspec.lock)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache opencv_dart native build
+        uses: actions/cache@v6
+        with:
+          path: example/.dart_tool/hooks_runner/shared
+          key: opencv-native-macos-dartcv4-${{ steps.dartcv4.outputs.version }}-${{ hashFiles('example/pubspec.yaml') }}
+          restore-keys: opencv-native-macos-dartcv4-${{ steps.dartcv4.outputs.version }}-
+
       - name: Cache model files
         uses: actions/cache@v6
         with:
@@ -315,6 +332,24 @@ jobs:
         with:
           name: ensemble-test-models
           path: example/integration_test/test_images
+
+      # `dart run` first runs the dartcv4 native build hook (OpenCV) for the Mac
+      # itself, about 9 minutes cold on macos-15. Only the macOS jobs save that
+      # build: a copy saved here would take the key without the macOS app's part.
+      - name: Read the resolved dartcv4 version
+        id: dartcv4
+        shell: bash
+        run: |
+          version=$(awk '/^  dartcv4:/{f=1} f && /version:/{gsub(/"/, "", $2); print $2; exit}' example/pubspec.lock)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the opencv_dart native build
+        uses: actions/cache/restore@v6
+        with:
+          path: example/.dart_tool/hooks_runner/shared
+          key: opencv-native-macos-dartcv4-${{ steps.dartcv4.outputs.version }}-${{ hashFiles('example/pubspec.yaml') }}
+          restore-keys: opencv-native-macos-dartcv4-${{ steps.dartcv4.outputs.version }}-
 
       - name: Cache model files
         uses: actions/cache@v6
@@ -438,6 +473,24 @@ jobs:
         with:
           name: ensemble-test-models
           path: example/integration_test/test_images
+
+      # `dart run` first runs the dartcv4 native build hook (OpenCV) for the Linux
+      # host. Only the Linux jobs save that build: a copy saved here would take the
+      # key without the Linux app's part.
+      - name: Read the resolved dartcv4 version
+        id: dartcv4
+        shell: bash
+        run: |
+          version=$(awk '/^  dartcv4:/{f=1} f && /version:/{gsub(/"/, "", $2); print $2; exit}' example/pubspec.lock)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the opencv_dart native build
+        uses: actions/cache/restore@v6
+        with:
+          path: example/.dart_tool/hooks_runner/shared
+          key: opencv-native-linux-dartcv4-${{ steps.dartcv4.outputs.version }}-${{ hashFiles('example/pubspec.yaml') }}
+          restore-keys: opencv-native-linux-dartcv4-${{ steps.dartcv4.outputs.version }}-
 
       - name: Cache model files
         uses: actions/cache@v6
