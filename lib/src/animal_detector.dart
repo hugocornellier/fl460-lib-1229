@@ -132,6 +132,14 @@ class AnimalDetector {
   /// Alias retained for consistency with the previous API.
   bool get isInitialized => isReady;
 
+  /// Where the LiteRT Next [CompiledModel] engine runs the models: `'gpu'` when
+  /// at least one of them runs on the GPU, else `'npu'` or `'cpu'`.
+  ///
+  /// Null when the Interpreter runs all of them, because `useCompiledModel` was
+  /// false or because every CompiledModel was rejected at load, and null when
+  /// the detector is not ready.
+  String? get activeAccelerator => isReady ? _worker?.activeAccelerator : null;
+
   /// Model files a detector with these settings loads: the body detector, the
   /// species classifier and, when [enablePose] is true, the pose model of
   /// [poseModel]. Use it to choose what to bundle
@@ -544,6 +552,7 @@ class AnimalDetector {
       mainSendPort: mainSendPort,
       receivePort: workerReceivePort,
       handlers: {
+        'activeAccelerator': (_) async => detector?.activeAccelerator,
         'detect': (message) async {
           final animals = await detector!.detect(_bytesOf(message));
           return animals.map((animal) => animal.toMap()).toList();
@@ -586,6 +595,9 @@ class _AnimalDetectorWorker extends IsolateWorkerBase {
   @override
   String get workerDisposeOp => 'dispose';
 
+  /// See [AnimalDetector.activeAccelerator]. Set once the models are loaded.
+  String? activeAccelerator;
+
   Future<void> initialize({
     required _AnimalIsolateStartupData Function(SendPort) startupData,
   }) async {
@@ -597,6 +609,10 @@ class _AnimalDetectorWorker extends IsolateWorkerBase {
       ),
       timeout: _workerStartTimeout,
       timeoutMessage: 'Animal detection isolate initialization timed out',
+    );
+    activeAccelerator = await sendRequest<String?>(
+      'activeAccelerator',
+      const {},
     );
   }
 }
