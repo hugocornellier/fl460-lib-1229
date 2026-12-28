@@ -9,8 +9,8 @@ import 'single_interpreter_model.dart';
 
 /// SuperAnimal body pose estimator supporting RTMPose-S (SimCC) and HRNet-w32 (heatmap).
 ///
-/// RTMPose-S (bundled): fast SimCC-based decoder, 11.6 MB.
-/// HRNet-w32 (downloaded on demand): heatmap-based, most accurate, 54.6 MB.
+/// RTMPose-S (bundled): fast SimCC-based decoder, 12.2 MB.
+/// HRNet-w32 (downloaded on demand): heatmap-based, most accurate, 57.3 MB.
 ///
 /// Both models take a 256x256 ImageNet-normalized letterboxed crop as input
 /// and output 39 SuperAnimal keypoints. Only body keypoints 15-38 are exposed

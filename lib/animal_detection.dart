@@ -37,8 +37,8 @@
 /// - [AnimalModelException]: a model file could not be loaded, and why
 ///
 /// **Pose Model Variants:**
-/// - [AnimalPoseModel.rtmpose]: RTMPose-S (11.6MB). Fast SimCC-based decoder.
-/// - [AnimalPoseModel.hrnet]: HRNet-w32 (54.6MB, non-commercial weights). Most
+/// - [AnimalPoseModel.rtmpose]: RTMPose-S (12.2 MB). Fast SimCC-based decoder.
+/// - [AnimalPoseModel.hrnet]: HRNet-w32 (57.3 MB, non-commercial weights). Most
 ///   accurate.
 ///
 /// **Skeleton Connections:**

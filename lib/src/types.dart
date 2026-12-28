@@ -4,14 +4,14 @@ export 'package:flutter_litert/flutter_litert.dart'
 
 /// Body pose model variant for SuperAnimal keypoint extraction.
 ///
-/// - [rtmpose]: RTMPose-S (11.6 MB, bundled). SimCC-based decoder, fast.
-/// - [hrnet]: HRNet-w32 (54.6 MB, downloaded on demand). Heatmap-based,
+/// - [rtmpose]: RTMPose-S (12.2 MB, bundled). SimCC-based decoder, fast.
+/// - [hrnet]: HRNet-w32 (57.3 MB, downloaded on demand). Heatmap-based,
 ///   most accurate.
 enum AnimalPoseModel {
-  /// RTMPose-S (11.6MB). SimCC-based, fast.
+  /// RTMPose-S (12.2 MB). SimCC-based, fast.
   rtmpose,
 
-  /// HRNet-w32 (54.6MB). Heatmap-based, most accurate.
+  /// HRNet-w32 (57.3 MB). Heatmap-based, most accurate.
   ///
   /// Its weights are licensed for non-commercial use only (SuperAnimal
   /// Modified MIT licence); see the README.
