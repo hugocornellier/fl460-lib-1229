@@ -32,25 +32,40 @@ files are bundled with your app or downloaded once and cached; see
 
 ## Quick Start
 
+```bash
+flutter pub add animal_detection
+
+# Once your code uses the detector:
+dart run animal_detection:download_models
+```
+
 ```dart
+import 'dart:io';
+
 import 'package:animal_detection/animal_detection.dart';
 
-final detector = AnimalDetector();
-// Reads the models your app bundled with
-// `dart run animal_detection:download_models`; see "Getting the models".
-await detector.initialize();
+Future<void> detectAnimals(String imagePath) async {
+  final detector = await AnimalDetector.create();
 
-// imageBytes is a Uint8List of encoded image data (PNG, JPG, BMP, WebP, etc.)
-final animals = await detector.detect(imageBytes);
-for (final animal in animals) {
-  print('${animal.species} (${animal.breed}) at ${animal.boundingBox} score=${animal.score}');
-  if (animal.pose != null) {
-    print('Keypoints: ${animal.pose!.landmarks.length}');
+  final imageBytes = await File(imagePath).readAsBytes();
+  final animals = await detector.detect(imageBytes);
+
+  for (final animal in animals) {
+    print('${animal.species} (${animal.breed}) at ${animal.boundingBox}');
+    print('Body keypoints: ${animal.pose?.landmarks.length ?? 0}');
   }
-}
 
-await detector.dispose();
+  await detector.dispose();
+}
 ```
+
+The package ships no model files. The `download_models` command reads your code
+and adds the models it uses to your app, so run it from your app's root folder,
+after the code above is in place, and again when you change the mode or the model.
+[Getting the models](#getting-the-models) has the other ways, such as a download
+while the app runs.
+
+Keep one detector and use it for many images; creating one loads the models.
 
 ## Getting the models
 
