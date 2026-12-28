@@ -154,6 +154,10 @@ class AnimalDetector {
   ///
   /// The bytes are resolved on the calling isolate and sent to the worker.
   ///
+  /// Calling it on a detector that is ready disposes its models and loads
+  /// again with the new options. Overlapping calls to [initialize] and
+  /// [dispose] run one after another, in the order they were made.
+  ///
   /// [useCompiledModel] opts every stage into LiteRT Next CompiledModel. It is
   /// off by default. [accelerators] and [precision] configure that backend;
   /// [performanceConfig] remains specific to the classic Interpreter backend.
@@ -162,7 +166,7 @@ class AnimalDetector {
     bool useCompiledModel = false,
     Set<Accelerator> accelerators = const {Accelerator.gpu, Accelerator.cpu},
     Precision precision = Precision.fp32,
-  }) async {
+  }) => _inOrder(() async {
     final source = models ?? AnimalModels.bundled();
     final files = modelFilesFor(poseModel: poseModel, enablePose: enablePose);
     final results = await Future.wait<Object>([
@@ -173,16 +177,17 @@ class AnimalDetector {
     final mapping = results.last as String;
     final Uint8List? poseBytes = enablePose ? modelBytes[2] : null;
 
-    await initializeFromBuffers(
+    await _startWorker(
       bodyDetectorBytes: modelBytes[0],
       classifierBytes: modelBytes[1],
       speciesMappingJson: mapping,
       poseModelBytes: poseBytes,
       useCompiledModel: useCompiledModel,
+      compiledForceCpu: false,
       accelerators: accelerators,
       precision: precision,
     );
-  }
+  });
 
   /// Starts the detector from model bytes already loaded by the caller.
   ///
@@ -199,8 +204,30 @@ class AnimalDetector {
     bool compiledForceCpu = false,
     Set<Accelerator> accelerators = const {Accelerator.gpu, Accelerator.cpu},
     Precision precision = Precision.fp32,
+  }) => _inOrder(
+    () => _startWorker(
+      bodyDetectorBytes: bodyDetectorBytes,
+      classifierBytes: classifierBytes,
+      speciesMappingJson: speciesMappingJson,
+      poseModelBytes: poseModelBytes,
+      useCompiledModel: useCompiledModel,
+      compiledForceCpu: compiledForceCpu,
+      accelerators: accelerators,
+      precision: precision,
+    ),
+  );
+
+  Future<void> _startWorker({
+    required Uint8List bodyDetectorBytes,
+    required Uint8List classifierBytes,
+    required String speciesMappingJson,
+    required Uint8List? poseModelBytes,
+    required bool useCompiledModel,
+    required bool compiledForceCpu,
+    required Set<Accelerator> accelerators,
+    required Precision precision,
   }) async {
-    if (_worker != null) await dispose();
+    await _stopWorker();
 
     final worker = _AnimalDetectorWorker();
     try {
@@ -234,6 +261,26 @@ class AnimalDetector {
       rethrow;
     }
     _worker = worker;
+  }
+
+  /// Ends when the last start or stop so far has ended.
+  Future<void> _lastStep = Future<void>.value();
+
+  /// Runs [step] after every earlier start and stop has ended, whether it
+  /// failed or not. Two starts can then never run at the same time and lose
+  /// one of their workers.
+  Future<void> _inOrder(Future<void> Function() step) {
+    final Future<void> done = _lastStep.then((_) => step());
+    _lastStep = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  /// Disposes the current worker, if there is one. [_worker] is cleared before
+  /// anything is awaited.
+  Future<void> _stopWorker() async {
+    final worker = _worker;
+    _worker = null;
+    await worker?.disposeGracefully(timeout: _workerDisposeTimeout);
   }
 
   /// Detects animals from encoded JPEG, PNG, or other OpenCV image bytes.
@@ -334,10 +381,17 @@ class AnimalDetector {
   }
 
   /// Releases the worker isolate and all native model resources.
-  Future<void> dispose() async {
-    final worker = _worker;
-    _worker = null;
-    if (worker != null) await worker.disposeGracefully();
+  ///
+  /// The detector is not ready any more as soon as this is called. Detections
+  /// that were asked for before it still end normally.
+  Future<void> dispose() {
+    final Future<void> stopped = _stopWorker();
+    return _inOrder(() async {
+      await stopped;
+      // An initialize() that was still running when this was called has ended
+      // by now, and left a worker behind.
+      await _stopWorker();
+    });
   }
 
   _AnimalDetectorWorker _requireWorker() {
@@ -475,6 +529,14 @@ class AnimalDetector {
       (message['bytes'] as TransferableTypedData).materialize().asUint8List();
 }
 
+/// How long a worker isolate may take to load its models. Generous, because a
+/// slow phone or a first GPU compilation can need more than half a minute.
+const Duration _workerStartTimeout = Duration(seconds: 120);
+
+/// How long [AnimalDetector.dispose] waits for the calls that are still queued
+/// in the worker, before it stops the isolate.
+const Duration _workerDisposeTimeout = Duration(seconds: 30);
+
 class _AnimalDetectorWorker extends IsolateWorkerBase {
   @override
   String get workerDisposeOp => 'dispose';
@@ -488,7 +550,7 @@ class _AnimalDetectorWorker extends IsolateWorkerBase {
         startupData(sendPort),
         debugName: 'AnimalDetector',
       ),
-      timeout: const Duration(minutes: 2),
+      timeout: _workerStartTimeout,
       timeoutMessage: 'Animal detection isolate initialization timed out',
     );
   }
