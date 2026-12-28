@@ -34,6 +34,10 @@ jobs:
         run: flutter pub get
         working-directory: example
 
+      - name: Install web harness dependencies
+        run: flutter pub get
+        working-directory: test_harness/model_loading_web
+
       - name: Verify formatting
         run: dart format --output=none --set-exit-if-changed .
 
@@ -43,6 +47,10 @@ jobs:
       - name: Analyze example app
         run: flutter analyze --fatal-infos .
         working-directory: example
+
+      - name: Analyze web harness
+        run: flutter analyze --fatal-infos .
+        working-directory: test_harness/model_loading_web
 
   build-android:
     name: Build Android (${{ matrix.flutter-channel }})
