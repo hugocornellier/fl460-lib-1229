@@ -70,7 +70,12 @@ abstract class SingleInterpreterModel {
     final (options, delegate) = InterpreterFactory.create(config);
     _delegate = delegate;
     try {
-      _interpreter = await create(options);
+      try {
+        _interpreter = await create(options);
+      } finally {
+        // The interpreter has its own copy of the options.
+        options.delete();
+      }
       _isolateInterpreter = await InterpreterFactory.createIsolateIfNeeded(
         _interpreter!,
         _delegate,
