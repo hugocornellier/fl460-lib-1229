@@ -129,6 +129,8 @@ jobs:
         timeout-minutes: 20
         run: |
           "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          # Wait until it answers, or the drive finds no browser.
+          curl -sS --retry 30 --retry-delay 1 --retry-connrefused http://localhost:4444/status
           flutter drive --profile \
             --driver=test_driver/integration_test.dart \
             --target=integration_test/model_loading_web_test.dart \
