@@ -134,16 +134,20 @@ jobs:
           done
           test "$(ls assets/animal_detection/models/*.tflite | wc -l)" -eq 4
 
+      # A corrupt NDK download ("Error reading Zip content") fails every later
+      # Gradle build, so purge the NDK between attempts.
       - name: Build APK (debug)
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --debug; then exit 0; fi
-            echo "::warning::APK build attempt $attempt failed (likely flaky NDK download); retrying"
-            sleep 15
-          done
-          echo "::error::flutter build apk failed after 3 attempts"
-          exit 1
         working-directory: example
+        shell: bash
+        timeout-minutes: 45
+        run: |
+          for try in 1 2 3; do
+            flutter build apk --debug && break
+            if [ "$try" -eq 3 ]; then echo "::error::flutter build apk --debug failed 3 times"; exit 1; fi
+            echo "::warning::debug build attempt $try failed; purging the NDK, retrying in 30 s"
+            rm -rf "$ANDROID_HOME"/ndk/* "$ANDROID_HOME"/.temp
+            sleep 30
+          done
 
       # What users ship: ahead-of-time compiled and stripped. The debug build
       # above does not cover it.
@@ -155,7 +159,8 @@ jobs:
           for try in 1 2 3; do
             flutter build apk --release && break
             if [ "$try" -eq 3 ]; then echo "::error::flutter build apk --release failed 3 times"; exit 1; fi
-            echo "::warning::release build attempt $try failed; retrying in 30 s"
+            echo "::warning::release build attempt $try failed; purging the NDK, retrying in 30 s"
+            rm -rf "$ANDROID_HOME"/ndk/* "$ANDROID_HOME"/.temp
             sleep 30
           done
           unzip -l build/app/outputs/flutter-apk/app-release.apk | grep "lib/.*dartcv"
