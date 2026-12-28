@@ -17,7 +17,7 @@ dependencies:
   file_selector_macos: ^0.9.5
   opencv_dart: ^2.2.2
   dartcv4: ^2.3.3
-  flutter_litert: ^4.5.0
+  flutter_litert: ^4.6.0
   # camera 0.12.2 shows the front camera upside down in landscape on iOS 17 and
   # later. Return to a caret range once
   # https://github.com/flutter/packages/pull/13858 is released.

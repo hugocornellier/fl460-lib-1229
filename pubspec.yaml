@@ -26,7 +26,7 @@ dependencies:
   # fixes one more. It also keeps out releases whose iOS CMake hook hardcodes a
   # 12.0 deployment target (rejected by Xcode 27).
   dartcv4: ^2.3.3
-  flutter_litert: ^4.5.0
+  flutter_litert: ^4.6.0
   web: ^1.1.1
 
 dev_dependencies:

@@ -10,7 +10,6 @@ import 'model_loading/animal_detection_models.dart';
 import 'types.dart';
 import 'util/image_check.dart';
 import 'util/image_utils.dart';
-import 'util/serial_queue.dart';
 
 class _AnimalIsolateStartupData {
   const _AnimalIsolateStartupData({
@@ -412,88 +411,53 @@ class AnimalDetector {
       return;
     }
 
-    Future<void> handleRequest(Object? message) async {
-      if (message is! Map) return;
-      final id = message['id'] as int?;
-      final op = message['op'] as String?;
-      if (id == null || op == null) return;
-
+    Future<List<Map<String, dynamic>>> detectMat(cv.Mat mat) async {
       try {
-        switch (op) {
-          case 'detect':
-            final bytes = (message['bytes'] as TransferableTypedData)
-                .materialize()
-                .asUint8List();
-            final animals = await detector!.detect(bytes);
-            mainSendPort.send({
-              'id': id,
-              'result': animals.map((animal) => animal.toMap()).toList(),
-            });
-          case 'detectMat':
-            final bytes = (message['bytes'] as TransferableTypedData)
-                .materialize()
-                .asUint8List();
-            final width = message['width'] as int;
-            final height = message['height'] as int;
-            final mat = _matFromBytes(
-              height,
-              width,
-              cv.MatType(message['matType'] as int),
-              bytes,
-            );
-            try {
-              final animals = await detector!.detectFromMat(
-                mat,
-                imageWidth: width,
-                imageHeight: height,
-              );
-              mainSendPort.send({
-                'id': id,
-                'result': animals.map((animal) => animal.toMap()).toList(),
-              });
-            } finally {
-              mat.dispose();
-            }
-          case 'detectCameraFrame':
-            final bytes = (message['bytes'] as TransferableTypedData)
-                .materialize()
-                .asUint8List();
-            final frame = cameraFrameFromRpcMessage(message, bytes);
-            final mat = ImageUtils.cameraFrameToBgrMat(
-              frame,
-              maxDim: message['maxDim'] as int?,
-            );
-            try {
-              final animals = await detector!.detectFromMat(
-                mat,
-                imageWidth: mat.cols,
-                imageHeight: mat.rows,
-              );
-              mainSendPort.send({
-                'id': id,
-                'result': animals.map((animal) => animal.toMap()).toList(),
-              });
-            } finally {
-              mat.dispose();
-            }
-          case 'dispose':
-            await detector?.dispose();
-            detector = null;
-            mainSendPort.send({'id': id, 'result': true});
-            workerReceivePort.close();
-        }
-      } catch (error, stackTrace) {
-        mainSendPort.send({'id': id, 'error': '$error\n$stackTrace'});
+        final animals = await detector!.detectFromMat(
+          mat,
+          imageWidth: mat.cols,
+          imageHeight: mat.rows,
+        );
+        return animals.map((animal) => animal.toMap()).toList();
+      } finally {
+        mat.dispose();
       }
     }
 
     // One request at a time: the models reuse their input buffers, so a request
     // that starts while another is running would change that one's image.
-    final SerialQueue queue = SerialQueue();
-    workerReceivePort.listen(
-      (message) => queue.add(() => handleRequest(message)),
+    serveIsolateRpc(
+      mainSendPort: mainSendPort,
+      receivePort: workerReceivePort,
+      handlers: {
+        'detect': (message) async {
+          final animals = await detector!.detect(_bytesOf(message));
+          return animals.map((animal) => animal.toMap()).toList();
+        },
+        'detectMat': (message) => detectMat(
+          _matFromBytes(
+            message['height'] as int,
+            message['width'] as int,
+            cv.MatType(message['matType'] as int),
+            _bytesOf(message),
+          ),
+        ),
+        'detectCameraFrame': (message) => detectMat(
+          ImageUtils.cameraFrameToBgrMat(
+            cameraFrameFromRpcMessage(message, _bytesOf(message)),
+            maxDim: message['maxDim'] as int?,
+          ),
+        ),
+      },
+      onDispose: () async {
+        await detector?.dispose();
+        detector = null;
+      },
     );
   }
+
+  static Uint8List _bytesOf(Map<dynamic, dynamic> message) =>
+      (message['bytes'] as TransferableTypedData).materialize().asUint8List();
 }
 
 class _AnimalDetectorWorker extends IsolateWorkerBase {
