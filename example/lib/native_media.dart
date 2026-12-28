@@ -1420,6 +1420,15 @@ class _OutputVideoPlayerState extends State<_OutputVideoPlayer> {
   }
 
   @override
+  void didUpdateWidget(covariant _OutputVideoPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_tick);
+      widget.controller.addListener(_tick);
+    }
+  }
+
+  @override
   void dispose() {
     widget.controller.removeListener(_tick);
     super.dispose();
