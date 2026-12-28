@@ -252,6 +252,8 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            detector_lifecycle_test.dart
+            compiled_fallback_test.dart
             ensemble_compiled_test.dart
           )
           FAILED=()
@@ -365,7 +367,7 @@ jobs:
           # the stream is connected (flutter_litert's scripts/ios_simulator_launch).
           launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
           export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
-          for test_file in species_test.dart model_loading_integration_test.dart detect_error_test.dart overlapping_calls_test.dart ensemble_compiled_test.dart; do
+          for test_file in species_test.dart model_loading_integration_test.dart detect_error_test.dart overlapping_calls_test.dart detector_lifecycle_test.dart compiled_fallback_test.dart ensemble_compiled_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
             echo "::group::iOS $test_file (attempt $attempt/$max)"
@@ -667,6 +669,8 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            detector_lifecycle_test.dart
+            compiled_fallback_test.dart
             ensemble_compiled_test.dart
           )
           FAILED=()
@@ -821,6 +825,8 @@ jobs:
             model_loading_integration_test.dart
             detect_error_test.dart
             overlapping_calls_test.dart
+            detector_lifecycle_test.dart
+            compiled_fallback_test.dart
             ensemble_compiled_test.dart
           )
           FAILED=()
