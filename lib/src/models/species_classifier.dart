@@ -46,7 +46,12 @@ class SpeciesClassifier extends SingleInterpreterModel {
       precision: precision,
       onGpuFallback: onGpuFallback,
     );
-    _buildLookups(mappingJson);
+    try {
+      _buildLookups(mappingJson);
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
   }
 
   /// Initializes the classifier from pre-loaded model bytes and mapping JSON string.
@@ -61,11 +66,15 @@ class SpeciesClassifier extends SingleInterpreterModel {
       performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
     );
-    assertSquareInputSize(interpreter!, inputSize, 'SpeciesClassifier');
+    try {
+      assertSquareInputSize(interpreter!, inputSize, 'SpeciesClassifier');
+      _buildLookups(mappingJson);
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
     _flatInput = Float32List(inputSize * inputSize * 3);
     _outputBuffer = Float32List(1000);
-
-    _buildLookups(mappingJson);
   }
 
   void _buildLookups(String mappingJson) {

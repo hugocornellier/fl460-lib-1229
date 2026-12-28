@@ -88,15 +88,20 @@ class AnimalBodyDetector extends SingleInterpreterModel {
       onGpuFallback: onGpuFallback,
     );
     final sizes = compiledOutputByteSizes!;
-    _outputTensorShapes = [
-      for (final bytes in sizes)
-        _shapeForFloatCount(bytes ~/ 4) ??
-            (throw StateError(
-              'AnimalBodyDetector: cannot derive an output shape for '
-              '${bytes ~/ 4} floats. Expected one of the SSD level/channel '
-              'products for levels $_levelSizes and channels {24, 12}.',
-            )),
-    ];
+    try {
+      _outputTensorShapes = [
+        for (final bytes in sizes)
+          _shapeForFloatCount(bytes ~/ 4) ??
+              (throw StateError(
+                'AnimalBodyDetector: cannot derive an output shape for '
+                '${bytes ~/ 4} floats. Expected one of the SSD level/channel '
+                'products for levels $_levelSizes and channels {24, 12}.',
+              )),
+      ];
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
     // Unused on this backend: CompiledModel returns its own output lists.
     _outputBuffers = const [];
   }
@@ -112,7 +117,12 @@ class AnimalBodyDetector extends SingleInterpreterModel {
       performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
     );
-    assertSquareInputSize(interpreter!, inputSize, 'AnimalBodyDetector');
+    try {
+      assertSquareInputSize(interpreter!, inputSize, 'AnimalBodyDetector');
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
     _flatInput = Float32List(inputSize * inputSize * 3);
     _outputTensorShapes = interpreter!
         .getOutputTensors()

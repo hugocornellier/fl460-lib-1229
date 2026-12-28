@@ -119,33 +119,33 @@ class EnsembleLandmarkModelBase {
     required PerformanceConfig performanceConfig,
     bool useIsolateInterpreter = true,
   }) async {
-    _pool256 = InterpreterPool(poolSize: _poolSize);
-    _pool320 = InterpreterPool(poolSize: _poolSize);
-    _pool384 = InterpreterPool(poolSize: _poolSize);
-
-    await Future.wait([
-      _initPool(
-        _pool256!,
-        bytes256,
-        _size256,
-        performanceConfig,
-        useIsolateInterpreter: useIsolateInterpreter,
-      ),
-      _initPool(
-        _pool320!,
-        bytes320,
-        _size320,
-        performanceConfig,
-        useIsolateInterpreter: useIsolateInterpreter,
-      ),
-      _initPool(
-        _pool384!,
-        bytes384,
-        _size384,
-        performanceConfig,
-        useIsolateInterpreter: useIsolateInterpreter,
-      ),
-    ]);
+    _release();
+    final pools = [
+      for (int i = 0; i < 3; i++) InterpreterPool(poolSize: _poolSize),
+    ];
+    try {
+      await Future.wait([
+        for (final (i, (bytes, size)) in [
+          (bytes256, _size256),
+          (bytes320, _size320),
+          (bytes384, _size384),
+        ].indexed)
+          _initPool(
+            pools[i],
+            bytes,
+            size,
+            performanceConfig,
+            useIsolateInterpreter: useIsolateInterpreter,
+          ),
+      ]);
+    } catch (_) {
+      // One size failed: the other two are open and nothing else closes them.
+      await Future.wait([for (final pool in pools) pool.dispose()]);
+      rethrow;
+    }
+    _pool256 = pools[0];
+    _pool320 = pools[1];
+    _pool384 = pools[2];
   }
 
   Future<void> _initPool(
@@ -158,14 +158,11 @@ class EnsembleLandmarkModelBase {
     await pool.initialize(
       (options, _) async {
         final interpreter = Interpreter.fromBuffer(bytes, options: options);
-        assertSquareInputSize(
+        return prepareSquareInput(
           interpreter,
           inputSize,
           'EnsembleLandmarkModelBase(${inputSize}px)',
         );
-        interpreter.resizeInputTensor(0, [1, inputSize, inputSize, 3]);
-        interpreter.allocateTensors();
-        return interpreter;
       },
       performanceConfig: config,
       useIsolateInterpreter: useIsolateInterpreter,
@@ -188,7 +185,9 @@ class EnsembleLandmarkModelBase {
     Precision precision = Precision.fp32,
     void Function(Object error)? onGpuFallback,
   }) async {
-    CompiledModelPool build(Uint8List bytes, int size) {
+    _release();
+    final pools = <CompiledModelPool>[];
+    void build(Uint8List bytes, int size) {
       final pool = CompiledModelPool();
       pool.initialize(
         poolSize: _poolSize,
@@ -201,12 +200,22 @@ class EnsembleLandmarkModelBase {
           onGpuFallback: onGpuFallback,
         ),
       );
-      return pool;
+      pools.add(pool);
     }
 
-    _cm256 = build(bytes256, _size256);
-    _cm320 = build(bytes320, _size320);
-    _cm384 = build(bytes384, _size384);
+    try {
+      build(bytes256, _size256);
+      build(bytes320, _size320);
+      build(bytes384, _size384);
+    } catch (_) {
+      for (final pool in pools) {
+        pool.dispose();
+      }
+      rethrow;
+    }
+    _cm256 = pools[0];
+    _cm320 = pools[1];
+    _cm384 = pools[2];
     _useCompiled = true;
   }
 
@@ -344,7 +353,10 @@ class EnsembleLandmarkModelBase {
         return List<double>.generate(outputLen, (i) => raw[i].clamp(0.0, 1.0));
       });
     }
-    return pool!.withInterpreter((interpreter, isolateInterpreter) async {
+    if (pool == null) {
+      throw StateError('EnsembleLandmarkModelBase is not initialized.');
+    }
+    return pool.withInterpreter((interpreter, isolateInterpreter) async {
       // Converted straight into a flat buffer and handed to TFLite as a
       // ByteBuffer. This runner allocated its nested tensor per call, the same
       // pattern that cost roughly 290 ms/frame in LandmarkModelRunnerBase.
@@ -366,12 +378,21 @@ class EnsembleLandmarkModelBase {
   }
 
   /// Releases native resources held by all three interpreter pools.
-  void dispose() {
-    _cm256?.dispose();
-    _cm320?.dispose();
-    _cm384?.dispose();
-    _pool256?.dispose();
-    _pool320?.dispose();
-    _pool384?.dispose();
+  void dispose() => _release();
+
+  void _release() {
+    final compiled = [_cm256, _cm320, _cm384];
+    final pools = [_pool256, _pool320, _pool384];
+    _cm256 = _cm320 = _cm384 = null;
+    _pool256 = _pool320 = _pool384 = null;
+    _useCompiled = false;
+    _inputBuffers.clear();
+    _outputBuffers.clear();
+    for (final pool in compiled) {
+      pool?.dispose();
+    }
+    for (final pool in pools) {
+      pool?.dispose();
+    }
   }
 }

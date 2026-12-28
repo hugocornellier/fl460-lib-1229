@@ -59,17 +59,15 @@ class LandmarkModelRunnerBase {
     bool useIsolateInterpreter = true,
   }) async {
     final path = modelPath;
+    _release();
     await _pool.initialize(
       (options, _) async {
         final interpreter = await Interpreter.fromAsset(path, options: options);
-        assertSquareInputSize(
+        return prepareSquareInput(
           interpreter,
           inputSize,
           'LandmarkModelRunnerBase',
         );
-        interpreter.resizeInputTensor(0, [1, inputSize, inputSize, 3]);
-        interpreter.allocateTensors();
-        return interpreter;
       },
       performanceConfig: performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
@@ -82,17 +80,15 @@ class LandmarkModelRunnerBase {
     PerformanceConfig performanceConfig, {
     bool useIsolateInterpreter = true,
   }) async {
+    _release();
     await _pool.initialize(
       (options, _) async {
         final interpreter = Interpreter.fromBuffer(bytes, options: options);
-        assertSquareInputSize(
+        return prepareSquareInput(
           interpreter,
           inputSize,
           'LandmarkModelRunnerBase',
         );
-        interpreter.resizeInputTensor(0, [1, inputSize, inputSize, 3]);
-        interpreter.allocateTensors();
-        return interpreter;
       },
       performanceConfig: performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
@@ -152,6 +148,7 @@ class LandmarkModelRunnerBase {
       return model;
     }
 
+    _release();
     _compiledPool.initialize(
       poolSize: poolSize,
       inputFloats: inputSize * inputSize * 3,
@@ -234,8 +231,13 @@ class LandmarkModelRunnerBase {
   }
 
   /// Releases native resources.
-  void dispose() {
-    _pool.dispose();
+  void dispose() => _release();
+
+  void _release() {
+    _useCompiled = false;
+    _inputBuffers.clear();
+    _outputBuffers.clear();
     _compiledPool.dispose();
+    _pool.dispose();
   }
 }

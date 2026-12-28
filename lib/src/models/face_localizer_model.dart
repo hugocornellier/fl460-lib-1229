@@ -40,9 +40,7 @@ class FaceLocalizerModel extends SingleInterpreterModel {
       performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
     );
-    assertSquareInputSize(interpreter!, inputSize, 'FaceLocalizerModel');
-    _flatInput = Float32List(inputSize * inputSize * 3);
-    _outputBuffer = Float32List(4);
+    _checkAndAllocate();
   }
 
   /// Initializes the model from pre-loaded bytes (for isolate use).
@@ -56,7 +54,16 @@ class FaceLocalizerModel extends SingleInterpreterModel {
       performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
     );
-    assertSquareInputSize(interpreter!, inputSize, 'FaceLocalizerModel');
+    _checkAndAllocate();
+  }
+
+  void _checkAndAllocate() {
+    try {
+      assertSquareInputSize(interpreter!, inputSize, 'FaceLocalizerModel');
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
     _flatInput = Float32List(inputSize * inputSize * 3);
     _outputBuffer = Float32List(4);
   }

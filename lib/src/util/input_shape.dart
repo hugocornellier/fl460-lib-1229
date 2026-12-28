@@ -24,6 +24,8 @@ int? probeSquareInputSize(Interpreter interpreter) {
 ///
 /// [label] identifies the model in the message, since the failure is otherwise
 /// hard to attribute across a six-stage pipeline.
+///
+/// Leaves [interpreter] open; [prepareSquareInput] closes it on a mismatch.
 void assertSquareInputSize(
   Interpreter interpreter,
   int expected,
@@ -39,4 +41,25 @@ void assertSquareInputSize(
     'error, so it is rejected here instead. Either bundle a ${expected}px '
     'model or configure the runner for ${actual ?? "the declared"}px.',
   );
+}
+
+/// Checks [interpreter] with [assertSquareInputSize], resizes its input to
+/// `[1, size, size, 3]` and allocates its tensors.
+///
+/// Closes [interpreter] when any of that fails: a pool only knows the
+/// interpreters its factory returned, so nothing else would release it.
+Interpreter prepareSquareInput(
+  Interpreter interpreter,
+  int size,
+  String label,
+) {
+  try {
+    assertSquareInputSize(interpreter, size, label);
+    interpreter.resizeInputTensor(0, [1, size, size, 3]);
+    interpreter.allocateTensors();
+    return interpreter;
+  } catch (_) {
+    interpreter.close();
+    rethrow;
+  }
 }

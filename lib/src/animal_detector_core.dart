@@ -162,10 +162,39 @@ class AnimalDetectorCore {
     Set<Accelerator> accelerators = const {Accelerator.gpu, Accelerator.cpu},
     Precision precision = Precision.fp32,
   }) async {
-    if (_isInitialized) {
+    await dispose();
+    try {
+      await _loadModels(
+        bodyDetectorBytes: bodyDetectorBytes,
+        classifierBytes: classifierBytes,
+        speciesMappingJson: speciesMappingJson,
+        poseModelBytes: poseModelBytes,
+        useIsolateInterpreter: useIsolateInterpreter,
+        useCompiledModel: useCompiledModel,
+        compiledForceCpu: compiledForceCpu,
+        accelerators: accelerators,
+        precision: precision,
+      );
+    } catch (_) {
+      // Closes the models that did load, so nothing leaks and the detector can
+      // be initialized again.
       await dispose();
+      rethrow;
     }
+    _isInitialized = true;
+  }
 
+  Future<void> _loadModels({
+    required Uint8List bodyDetectorBytes,
+    required Uint8List classifierBytes,
+    required String speciesMappingJson,
+    required Uint8List? poseModelBytes,
+    required bool useIsolateInterpreter,
+    required bool useCompiledModel,
+    required bool compiledForceCpu,
+    required Set<Accelerator> accelerators,
+    required Precision precision,
+  }) async {
     _bodyDetector = AnimalBodyDetector();
     if (useCompiledModel) {
       try {
@@ -259,8 +288,6 @@ class AnimalDetectorCore {
         );
       }
     }
-
-    _isInitialized = true;
   }
 
   /// Returns true if the detector has been initialized and is ready to use.

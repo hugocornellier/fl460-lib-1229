@@ -56,7 +56,12 @@ class BodyPoseEstimator extends SingleInterpreterModel {
       performanceConfig,
       useIsolateInterpreter: useIsolateInterpreter,
     );
-    assertSquareInputSize(interpreter!, inputSize, 'BodyPoseEstimator');
+    try {
+      assertSquareInputSize(interpreter!, inputSize, 'BodyPoseEstimator');
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
     _allocBuffers();
   }
 

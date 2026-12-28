@@ -41,12 +41,9 @@ abstract class SingleInterpreterModel {
     PerformanceConfig config, {
     bool useIsolateInterpreter = true,
   }) async {
-    final (options, delegate) = InterpreterFactory.create(config);
-    _delegate = delegate;
-    _interpreter = await Interpreter.fromAsset(assetPath, options: options);
-    _isolateInterpreter = await InterpreterFactory.createIsolateIfNeeded(
-      _interpreter!,
-      _delegate,
+    await _initInterpreter(
+      (options) => Interpreter.fromAsset(assetPath, options: options),
+      config,
       useIsolateInterpreter: useIsolateInterpreter,
     );
   }
@@ -57,14 +54,32 @@ abstract class SingleInterpreterModel {
     PerformanceConfig config, {
     bool useIsolateInterpreter = true,
   }) async {
-    final (options, delegate) = InterpreterFactory.create(config);
-    _delegate = delegate;
-    _interpreter = Interpreter.fromBuffer(bytes, options: options);
-    _isolateInterpreter = await InterpreterFactory.createIsolateIfNeeded(
-      _interpreter!,
-      _delegate,
+    await _initInterpreter(
+      (options) async => Interpreter.fromBuffer(bytes, options: options),
+      config,
       useIsolateInterpreter: useIsolateInterpreter,
     );
+  }
+
+  Future<void> _initInterpreter(
+    Future<Interpreter> Function(InterpreterOptions options) create,
+    PerformanceConfig config, {
+    required bool useIsolateInterpreter,
+  }) async {
+    _release();
+    final (options, delegate) = InterpreterFactory.create(config);
+    _delegate = delegate;
+    try {
+      _interpreter = await create(options);
+      _isolateInterpreter = await InterpreterFactory.createIsolateIfNeeded(
+        _interpreter!,
+        _delegate,
+        useIsolateInterpreter: useIsolateInterpreter,
+      );
+    } catch (_) {
+      _release();
+      rethrow;
+    }
   }
 
   /// Initializes the LiteRT Next [CompiledModel] backend from model bytes.
@@ -94,6 +109,7 @@ abstract class SingleInterpreterModel {
     Precision precision = Precision.fp32,
     void Function(Object error)? onGpuFallback,
   }) async {
+    _release();
     CompiledModel create(
       Set<Accelerator> requestedAccelerators, {
       required bool requestedForceCpu,
@@ -165,12 +181,25 @@ abstract class SingleInterpreterModel {
   }
 
   /// Releases the interpreter and associated native resources.
-  void dispose() {
-    _isolateInterpreter?.close();
-    _interpreter?.close();
-    _delegate?.delete();
-    _compiled?.close();
+  ///
+  /// Does nothing when there is nothing to release, so calling it again, or
+  /// after a failed initialization, is safe.
+  void dispose() => _release();
+
+  void _release() {
+    final isolateInterpreter = _isolateInterpreter;
+    final interpreter = _interpreter;
+    final delegate = _delegate;
+    final compiled = _compiled;
+    _isolateInterpreter = null;
+    _interpreter = null;
+    _delegate = null;
     _compiled = null;
     _compiledInput = null;
+    isolateInterpreter?.close();
+    interpreter?.close();
+    // After the interpreter: it uses the delegate until it is closed.
+    delegate?.delete();
+    compiled?.close();
   }
 }
