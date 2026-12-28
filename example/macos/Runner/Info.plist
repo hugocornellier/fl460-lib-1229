@@ -26,8 +26,6 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>This app uses the camera for live animal detection.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>This app may access the microphone while using the camera.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
