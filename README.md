@@ -20,6 +20,8 @@ Completely local: no remote API, just pure on-device detection. The model
 files are bundled with your app or downloaded once and cached; see
 [Getting the models](#getting-the-models).
 
+> **Non-commercial use only.** The body detection and pose models of this package are the SuperAnimal models, licensed for academic, non-commercial use only. The Dart code is Apache 2.0, but every configuration runs at least the body detector, so this package cannot be used in a commercial product with these models. See [Model sources and licences](#model-sources-and-licences).
+
 ## Features
 
 - Animal body detection with bounding box
@@ -909,33 +911,26 @@ cite:
 The species classifier is converted from torchvision's
 `MobileNet_V3_Small_Weights.IMAGENET1K_V1`.
 
-## License
+## Model sources and licences
 
-The Dart source code is **Apache 2.0**; see [`LICENSE`](LICENSE).
+<a id="license"></a>
 
-**The SuperAnimal models are an exception.**
-`superanimal_ssdlite_float16.tflite`, `superanimal_rtmpose_s_float16.tflite`
-and `superanimal_hrnet_w32_float16.tflite` (published in the `models-v1`
-release) are format conversions of the Mathis Laboratory's
-SuperAnimal checkpoints. Those weights are licensed for **academic,
-non-commercial purposes only**, and the licence is explicitly
-**non-transferable**. It also forbids using the models to deliberately harm an
-animal. See [`NOTICE`](NOTICE).
+The Dart code in this package is Apache 2.0 (see [`LICENSE`](LICENSE)). The model files are separate works with their own licences, listed here file by file.
 
-This means using this package in a commercial product is not something this
-licence permits, because doing so runs those weights. The Dart code stays
-Apache 2.0 and can be used commercially with pose and detection models you
-supply yourself.
+| File | What it does | Original source | Weights licence | Commercial use | SHA-256 (first 16) |
+|---|---|---|---|---|---|
+| `superanimal_ssdlite_float16.tflite` | Body detector (always loaded) | float16 TFLite conversion of the SuperAnimal-Quadruped SSDLite checkpoint, [mwmathis/DeepLabCutModelZoo-SuperAnimal-Quadruped](https://huggingface.co/mwmathis/DeepLabCutModelZoo-SuperAnimal-Quadruped) | SuperAnimal "Modified MIT": academic, non-commercial use only, non-transferable | **No** | `f2461d8b2abce44d` |
+| `superanimal_rtmpose_s_float16.tflite` | Body pose, `AnimalPoseModel.rtmpose` (default) | same, RTMPose-s checkpoint | same | **No** | `e677fe25b16ab6d1` |
+| `superanimal_hrnet_w32_float16.tflite` | Body pose, `AnimalPoseModel.hrnet` | same, HRNet-w32 checkpoint | same | **No** | `e8ed9197e97a5969` |
+| `species_classifier_float16.tflite` | Species and breed classifier (always loaded) | Conversion of torchvision `MobileNet_V3_Small_Weights.IMAGENET1K_V1` | BSD-3-Clause ([torchvision](LICENSES/BSD-3-Clause-torchvision.txt)); trained on ImageNet, whose terms may apply | Yes under BSD-3-Clause; check the ImageNet terms | `89be997693189429` |
+| `species_mapping.json` | Maps classifier outputs to species and breed labels | This package | Apache 2.0 | Yes | ships in the package |
 
-Commercial permission is not this package author's to give. The rights holders
-provide a route: Prof. Mackenzie W. Mathis (mackenzie@post.harvard.edu) and the
-EPFL Technology Transfer Office (tto@epfl.ch).
+### What your app must do
 
-`species_classifier_float16.tflite` is BSD-3-Clause via torchvision (see
-[`LICENSES/BSD-3-Clause-torchvision.txt`](LICENSES/BSD-3-Clause-torchvision.txt)).
-torchvision notes that pretrained weights may carry terms from their training
-data (ImageNet); check your use. `species_mapping.json` is this package's own
-work under Apache 2.0.
+- **Non-commercial use only.** The SuperAnimal weights are licensed for academic, non-commercial purposes only, and that licence is non-transferable. The Dart code can be used commercially with detection and pose models you supply yourself. Commercial permission for the SuperAnimal models is not this package author's to give: contact Prof. Mackenzie W. Mathis (mackenzie@post.harvard.edu) or the EPFL Technology Transfer Office (tto@epfl.ch).
+- **SuperAnimal:** keep its copyright and licence notice, cite the paper in [Credits](#credits), and do not use the models to harm any animal deliberately (a condition of that licence).
+- **Species classifier (BSD-3-Clause):** reproduce the torchvision copyright notice, conditions and disclaimer.
+- [`NOTICE`](NOTICE) has the full texts. Show it with your app's licences.
 
 ## Example
 
