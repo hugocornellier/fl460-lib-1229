@@ -102,11 +102,15 @@ jobs:
       - name: Bundle one model (--models)
         working-directory: test_harness/model_loading_web
         shell: bash
+        timeout-minutes: 30
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models --models superanimal_ssdlite_float16.tflite && break
+            python3 ../../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models --models superanimal_ssdlite_float16.tflite && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
@@ -231,11 +235,15 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
+        timeout-minutes: 30
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models && break
+            python3 ../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
@@ -363,11 +371,15 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
+        timeout-minutes: 30
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models && break
+            python3 ../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
@@ -504,11 +516,15 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
+        timeout-minutes: 30
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models && break
+            python3 ../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
@@ -686,11 +702,15 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
+        timeout-minutes: 30
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models && break
+            python3 ../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
@@ -841,11 +861,15 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
+        timeout-minutes: 60
         run: |
-          # `dart run` first builds OpenCV (dartcv4), which downloads its source
-          # from GitHub with no retry of its own, so try 3 times.
+          # A cold dartcv4 build hook downloads the OpenCV source from GitHub
+          # with no retry of its own (a 504 failed 1 of 10 iOS jobs), and a model
+          # host can answer 5xx for longer than the command retries, so try 3
+          # times. A try is stopped after 12 minutes: one that hung used up the
+          # whole step. The next one goes on from the files already there.
           for try in 1 2 3; do
-            dart run animal_detection:download_models && break
+            python ../.github/scripts/run_with_limit.py 720 dart run animal_detection:download_models && break
             if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
             echo "::warning::download_models attempt $try failed; retrying in 30 s"
             sleep 30
