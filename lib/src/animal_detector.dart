@@ -8,6 +8,7 @@ import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'animal_detector_core.dart';
 import 'animal_model_files.dart';
 import 'model_loading/animal_detection_models.dart';
+import 'model_notice.dart';
 import 'types.dart';
 import 'util/image_check.dart';
 import 'util/image_utils.dart';
@@ -197,6 +198,7 @@ class AnimalDetector {
     Set<Accelerator> accelerators = const {Accelerator.gpu, Accelerator.cpu},
     Precision precision = Precision.fp32,
   }) => _inOrder(() async {
+    registerAnimalModelNotice();
     final source = models ?? AnimalModels.bundled();
     final files = modelFilesFor(poseModel: poseModel, enablePose: enablePose);
     final results = await Future.wait<Object>([
