@@ -68,6 +68,7 @@ export 'package:flutter_litert/flutter_litert.dart'
         detectionSize,
         barQuarterTurns,
         FrameThrottle,
+        CoverFitTransform,
         FpsCounter,
         OneEuroFilter,
         iouLTRB,
