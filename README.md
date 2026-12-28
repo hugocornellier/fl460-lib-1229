@@ -14,7 +14,7 @@
   <img src="assets/screenshots/demo_sheep.png" alt="Sheep demo" width="49%">
 </p>
 
-On-device animal detection, species classification, and body pose estimation using TensorFlow Lite.
+On-device animal detection, species classification, and body pose estimation using LiteRT (formerly TensorFlow Lite).
 Detects animals, classifies species/breed, and extracts 24 SuperAnimal body keypoints using a multi-stage pipeline (SSD detection, MobileNetV3 classification, RTMPose/HRNet pose estimation).
 Completely local: no remote API, just pure on-device detection. The model
 files are bundled with your app or downloaded once and cached; see
@@ -28,7 +28,7 @@ files are bundled with your app or downloaded once and cached; see
 - Two pose model variants: RTMPose-S (fast) and HRNet-w32 (accurate)
 - You choose how the models get to the device: bundled at build time, downloaded at runtime, or both (see [Getting the models](#getting-the-models))
 - Truly cross-platform: compatible with Android, iOS, macOS, Windows, and Linux
-- Configurable performance with XNNPACK, GPU, and CoreML acceleration
+- Runs on the CPU or the GPU, with two LiteRT engines to choose from (see [Performance](#performance))
 
 ## Quick Start
 
@@ -566,17 +566,17 @@ final detector = AnimalDetector(
 | `enablePose` | `bool` | `true` | Whether to run pose estimation |
 | `cropMargin` | `double` | `0.20` | Margin around detected body crop (0.0-1.0) |
 | `detThreshold` | `double` | `0.5` | SSD detection score threshold (0.0-1.0) |
-| `performanceConfig` | `PerformanceConfig` | `auto` | Interpreter hardware acceleration config |
+| `performanceConfig` | `PerformanceConfig` | `auto` | Interpreter configuration |
 
 ## Pose Model Variants
 
-| Model | Size | Decoder | Accuracy |
-|-------|------|---------|----------|
-| **RTMPose-S** (default) | 11.6 MB | SimCC-based | Fast |
-| **HRNet-w32** | 54.6 MB | Heatmap-based | Most accurate |
+| Model | Size | Decoder |
+|-------|------|---------|
+| **RTMPose-S** (`AnimalPoseModel.rtmpose`, the default) | 12.2 MB | SimCC-based |
+| **HRNet-w32** (`AnimalPoseModel.hrnet`) | 57.3 MB | Heatmap-based, the more accurate of the two |
 
-HRNet's weights are 57.3 MB. Bundle it (A or B) or download it when the user
-picks it (modes C and D in [Getting the models](#getting-the-models)).
+Because of its size, bundle HRNet only when you use it (A or B), or download it
+when the user picks it (C and D in [Getting the models](#getting-the-models)).
 
 ## Detection Result
 
@@ -637,62 +637,89 @@ Animals detected but not matching a known species are labeled `"unknown_animal"`
 
 ### Hardware Acceleration
 
-The package automatically selects the best acceleration strategy for each platform:
+On Android, iOS, macOS, Windows and Linux, `AnimalDetector` runs on one of two LiteRT engines. You choose when you create the detector:
 
-| Platform | Default Delegate | Speedup | Notes |
-|----------|-----------------|---------|-------|
-| **macOS** | XNNPACK | 2-5x | SIMD vectorization (NEON on ARM, AVX on x86) |
-| **Linux** | XNNPACK | 2-5x | SIMD vectorization |
-| **iOS** | Metal GPU | 2-4x | Hardware GPU acceleration |
-| **Android** | XNNPACK | 2-5x | ARM NEON SIMD acceleration |
-| **Windows** | XNNPACK | 2-5x | SIMD vectorization (AVX on x86) |
+- **Interpreter** (the default). Runs on the CPU through XNNPACK, and on the GPU through Metal on Apple devices. Set it up with `performanceConfig`.
+- **CompiledModel** (`useCompiledModel: true`). LiteRT's newer engine. Runs on the GPU where it can and on the CPU otherwise, on every native platform. Set it up with `accelerators` and `precision`.
 
-No configuration needed, just call `initialize()` and you get the optimal performance for your platform.
+| Platform | Interpreter | Interpreter with `PerformanceConfig.gpu()` | CompiledModel |
+|----------|-------------|--------------------------------------------|---------------|
+| Android | CPU (XNNPACK) | CPU (XNNPACK) | GPU on `arm64-v8a` and `x86_64`, CPU on `armeabi-v7a` |
+| iOS | GPU (Metal) | GPU (Metal) | GPU |
+| macOS | CPU (XNNPACK) | GPU (Metal) | GPU |
+| Windows, Linux | CPU (XNNPACK) | CPU | GPU |
 
-### Advanced Performance Configuration
+A device or emulator without a usable GPU runs on the CPU.
 
 ```dart
-// Auto mode (default), optimal for each platform
-await detector.initialize();
+// The default: Interpreter.
+final detector = await AnimalDetector.create();
 
-// Force XNNPACK (all native platforms)
-final detector = AnimalDetector(
-  performanceConfig: PerformanceConfig.xnnpack(numThreads: 4),
-);
-await detector.initialize();
-
-// Force the GPU delegate (Metal on iOS and macOS; XNNPACK on Android since flutter_litert 4.0.0)
-final detector = AnimalDetector(
-  performanceConfig: PerformanceConfig.gpu(),
-);
-await detector.initialize();
-
-// CPU-only (maximum compatibility)
-final detector = AnimalDetector(
-  performanceConfig: PerformanceConfig.disabled,
-);
-await detector.initialize();
+// CompiledModel, on the GPU with CPU fallback.
+final gpuDetector = await AnimalDetector.create(useCompiledModel: true);
 ```
 
-### LiteRT Next CompiledModel
+Every compiled model is compared with a plain CPU Interpreter
+before it is used. A GPU model whose results differ is built again on the CPU. If
+that fails too, only that stage uses the Interpreter.
 
-CompiledModel is available through the same opt-in used by the other detection
-packages and remains off by default:
+The example app starts live camera on CompiledModel and has a button that switches engines while it runs, so you can compare the two on your own device.
+
+### Accelerator selection (CompiledModel)
+
+Two optional parameters set up CompiledModel. They have no effect on the Interpreter.
+
+- `accelerators` (`Set<Accelerator>`, default `{Accelerator.gpu, Accelerator.cpu}`). The hardware the engine may use.
+- `precision` (`Precision`, default `Precision.fp32`). `Precision.fp16` uses half precision on the GPU and can change the results. Check them on your target devices before you use it.
 
 ```dart
-// Try GPU first, with verified CPU/stage fallback.
-await detector.initialize(useCompiledModel: true);
-
-// Pin CompiledModel to CPU.
-await detector.initialize(
+// CPU only.
+final cpuDetector = await AnimalDetector.create(
   useCompiledModel: true,
   accelerators: {Accelerator.cpu},
 );
+
+// NPU where the device has a supported one, with CPU fallback.
+final npuDetector = await AnimalDetector.create(
+  useCompiledModel: true,
+  accelerators: {Accelerator.npu, Accelerator.cpu},
+);
+
+// Half precision on the GPU.
+final fp16Detector = await AnimalDetector.create(
+  useCompiledModel: true,
+  precision: Precision.fp16,
+);
 ```
 
-Every requested compiled graph is compared with a plain-CPU Interpreter before
-use. A numerically unsafe GPU graph retries on CompiledModel CPU; if that also
-fails, only that stage uses Interpreter. `Precision.fp32` is the default.
+The NPU needs a supported device, and on Android files that your app supplies; see
+[NPU support status](https://pub.dev/packages/flutter_litert#npu-support-status).
+
+`Accelerator` and `Precision` are exported from the package.
+
+### Advanced Performance Configuration
+
+`performanceConfig` sets up the **Interpreter** only. It has no effect on a model that runs on CompiledModel.
+
+```dart
+// Auto mode (the default): Metal on iOS, XNNPACK everywhere else.
+final detector = await AnimalDetector.create();
+
+// XNNPACK on every native platform, with your own thread count.
+final xnnpackDetector = await AnimalDetector.create(
+  performanceConfig: PerformanceConfig.xnnpack(numThreads: 4),
+);
+
+// Metal on iOS and macOS, the CPU elsewhere.
+final metalDetector = await AnimalDetector.create(
+  performanceConfig: PerformanceConfig.gpu(),
+);
+
+// The plain CPU path, without XNNPACK.
+final plainDetector = await AnimalDetector.create(
+  performanceConfig: PerformanceConfig.disabled,
+);
+```
 
 ## Body Pose Keypoints (24-Point)
 
@@ -767,10 +794,10 @@ print('Size: $width x $height');
 
 | Model | Size | Input | Purpose |
 |-------|------|-------|---------|
-| SSD body detector | ~4 MB | 320x320 | Animal body detection and bounding box |
-| Species classifier | ~9 MB | 224x224 | Species and breed classification |
-| RTMPose-S | 11.6 MB | 256x256 | 24-point body pose estimation (fast) |
-| HRNet-w32 | 54.6 MB | 256x256 | 24-point body pose estimation (accurate) |
+| SSD body detector | 4.5 MB | 320x320 | Animal body detection and bounding box |
+| Species classifier | 6.3 MB | 224x224 | Species and breed classification |
+| RTMPose-S | 12.2 MB | 256x256 | 24-point body pose estimation (default) |
+| HRNet-w32 | 57.3 MB | 256x256 | 24-point body pose estimation (accurate) |
 
 ## OpenCV Mat Input
 
