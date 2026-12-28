@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'package:flutter_litert/native.dart';
+import '../util/compiled_fallback.dart';
 import '../util/image_utils.dart';
 import '../util/input_shape.dart';
 import '../types.dart';
@@ -56,6 +57,12 @@ class EnsembleLandmarkModelBase {
   CompiledModelPool? _cm320;
   CompiledModelPool? _cm384;
   bool _useCompiled = false;
+
+  Set<Accelerator>? _activeAccelerators;
+
+  /// What the CompiledModel instances were compiled for, or null in
+  /// interpreter mode.
+  Set<Accelerator>? get activeAccelerators => _activeAccelerators;
 
   InterpreterPool? _pool256;
   InterpreterPool? _pool320;
@@ -122,7 +129,7 @@ class EnsembleLandmarkModelBase {
     required PerformanceConfig performanceConfig,
     bool useIsolateInterpreter = true,
   }) async {
-    _release();
+    await _release();
     final pools = [
       for (int i = 0; i < 3; i++) InterpreterPool(poolSize: _poolSize),
     ];
@@ -179,6 +186,10 @@ class EnsembleLandmarkModelBase {
   /// accelerator set goes through the GPU-then-CPU retry that
   /// flutter_litert's benchmarks call the production config, and precision
   /// defaults to fp32 because this model emits coordinates.
+  ///
+  /// Every instance is compared once with a plain CPU [Interpreter]. A GPU
+  /// model that disagrees is rebuilt on the CPU; a CPU model that disagrees
+  /// throws a [StateError].
   Future<void> initializeCompiledFromBuffers({
     required Uint8List bytes256,
     required Uint8List bytes320,
@@ -188,20 +199,29 @@ class EnsembleLandmarkModelBase {
     Precision precision = Precision.fp32,
     void Function(Object error)? onGpuFallback,
   }) async {
-    _release();
+    await _release();
     final pools = <CompiledModelPool>[];
+    final active = <Accelerator>{};
+    // Once one instance had to leave the GPU, the others go to the CPU too.
+    var onCpu = forceCpu;
     void build(Uint8List bytes, int size) {
       final pool = CompiledModelPool();
       pool.initialize(
         poolSize: _poolSize,
         inputFloats: size * size * 3,
-        create: () => compiledModelFromBufferAuto(
-          bytes,
-          accelerators: accelerators,
-          precision: precision,
-          forceCpu: forceCpu,
-          onGpuFallback: onGpuFallback,
-        ),
+        create: () {
+          final created = createVerifiedCompiledModel(
+            bytes,
+            label: '$runtimeType ${size}px',
+            accelerators: accelerators,
+            precision: precision,
+            forceCpu: onCpu,
+            onGpuFallback: onGpuFallback,
+          );
+          onCpu = created.onCpu;
+          active.addAll(created.model.accelerators);
+          return created.model;
+        },
       );
       pools.add(pool);
     }
@@ -219,6 +239,7 @@ class EnsembleLandmarkModelBase {
     _cm256 = pools[0];
     _cm320 = pools[1];
     _cm384 = pools[2];
+    _activeAccelerators = active;
     _useCompiled = true;
   }
 
@@ -388,21 +409,26 @@ class EnsembleLandmarkModelBase {
   }
 
   /// Releases native resources held by all three interpreter pools.
-  void dispose() => _release();
+  ///
+  /// A prediction that is still running keeps its interpreters until it ends;
+  /// use [disposeAsync] to wait for that.
+  void dispose() => unawaited(disposeAsync());
 
-  void _release() {
+  /// Releases native resources, and ends when all of them are released.
+  Future<void> disposeAsync() => _release();
+
+  Future<void> _release() async {
     final compiled = [_cm256, _cm320, _cm384];
     final pools = [_pool256, _pool320, _pool384];
     _cm256 = _cm320 = _cm384 = null;
     _pool256 = _pool320 = _pool384 = null;
     _useCompiled = false;
+    _activeAccelerators = null;
     _inputBuffers.clear();
     _outputBuffers.clear();
     for (final pool in compiled) {
       pool?.dispose();
     }
-    for (final pool in pools) {
-      pool?.dispose();
-    }
+    await Future.wait([for (final pool in pools) ?pool?.dispose()]);
   }
 }

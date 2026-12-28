@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter_litert/native.dart';
+import '../util/compiled_fallback.dart';
 
 /// Base class for TFLite model classes that use a single interpreter.
 ///
@@ -15,6 +16,9 @@ abstract class SingleInterpreterModel {
   /// True when this model was initialized onto the LiteRT Next
   /// [CompiledModel] backend rather than the default [Interpreter].
   bool get usingCompiledModel => _compiled != null;
+
+  /// What the [CompiledModel] was compiled for, or null in interpreter mode.
+  Set<Accelerator>? get activeAccelerators => _compiled?.accelerators;
 
   /// Reusable flat input buffer for the CompiledModel path, sized from the
   /// model's own reported input byte size rather than assumed.
@@ -107,6 +111,10 @@ abstract class SingleInterpreterModel {
   ///   diverging ~9e-3 from the CPU reference against ~3e-6 for fp32, noting
   ///   that "models emitting pixel-space coordinates (landmarks) should prefer
   ///   fp32". fp32 costs more at compile time, which is paid once here.
+  ///
+  /// The output is compared once with a plain CPU [Interpreter]. A GPU model
+  /// that disagrees is rebuilt on the CPU and reported through
+  /// [onGpuFallback]; a CPU model that disagrees throws a [StateError].
   Future<void> initCompiledFromBuffer(
     Uint8List bytes, {
     bool forceCpu = false,
@@ -115,38 +123,14 @@ abstract class SingleInterpreterModel {
     void Function(Object error)? onGpuFallback,
   }) async {
     _release();
-    CompiledModel create(
-      Set<Accelerator> requestedAccelerators, {
-      required bool requestedForceCpu,
-    }) => compiledModelFromBufferAuto(
+    final model = createVerifiedCompiledModel(
       bytes,
-      accelerators: requestedAccelerators,
+      label: '$runtimeType',
+      accelerators: accelerators,
       precision: precision,
-      forceCpu: requestedForceCpu,
+      forceCpu: forceCpu,
       onGpuFallback: onGpuFallback,
-    );
-
-    var model = create(accelerators, requestedForceCpu: forceCpu);
-    var verification = verifyCompiledModel(bytes, model);
-    if (!verification.agrees &&
-        !forceCpu &&
-        accelerators.contains(Accelerator.gpu)) {
-      model.close();
-      onGpuFallback?.call(
-        StateError(
-          'CompiledModel GPU verification failed; retrying on CPU: '
-          '$verification',
-        ),
-      );
-      model = create(const {Accelerator.cpu}, requestedForceCpu: true);
-      verification = verifyCompiledModel(bytes, model);
-    }
-    if (!verification.agrees) {
-      model.close();
-      throw StateError(
-        'CompiledModel backend verification failed: $verification',
-      );
-    }
+    ).model;
     _compiled = model;
     _compiledInput = Float32List(model.inputByteSizes[0] ~/ 4);
   }

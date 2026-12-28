@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'package:flutter_litert/native.dart';
 import '../types.dart';
+import '../util/compiled_fallback.dart';
 import '../util/image_utils.dart';
 import '../util/input_shape.dart';
 
@@ -37,6 +38,12 @@ class LandmarkModelRunnerBase {
 
   bool _useCompiled = false;
 
+  Set<Accelerator>? _activeAccelerators;
+
+  /// What the CompiledModel instances were compiled for, or null in
+  /// interpreter mode.
+  Set<Accelerator>? get activeAccelerators => _activeAccelerators;
+
   /// Reusable input tensors, one per pool slot, keyed by the slot's
   /// interpreter. Avoids reallocating `inputSize * inputSize * 3` floats on
   /// every frame while keeping concurrent slots isolated from each other.
@@ -59,7 +66,7 @@ class LandmarkModelRunnerBase {
     bool useIsolateInterpreter = true,
   }) async {
     final path = modelPath;
-    _release();
+    await _release();
     await _pool.initialize(
       (options, _) async {
         final interpreter = await Interpreter.fromAsset(path, options: options);
@@ -80,7 +87,7 @@ class LandmarkModelRunnerBase {
     PerformanceConfig performanceConfig, {
     bool useIsolateInterpreter = true,
   }) async {
-    _release();
+    await _release();
     await _pool.initialize(
       (options, _) async {
         final interpreter = Interpreter.fromBuffer(bytes, options: options);
@@ -105,6 +112,10 @@ class LandmarkModelRunnerBase {
   ///
   /// [forceCpu] pins each model to CPU. Otherwise the default accelerator set
   /// attempts GPU and falls back to CPU, reporting via [onGpuFallback].
+  ///
+  /// Every instance is compared once with a plain CPU [Interpreter]. A GPU
+  /// model that disagrees is rebuilt on the CPU; a CPU model that disagrees
+  /// throws a [StateError].
   Future<void> initializeCompiledFromBuffer(
     Uint8List bytes, {
     bool forceCpu = false,
@@ -112,48 +123,28 @@ class LandmarkModelRunnerBase {
     Precision precision = Precision.fp32,
     void Function(Object error)? onGpuFallback,
   }) async {
-    CompiledModel createVerifiedModel() {
-      CompiledModel create(
-        Set<Accelerator> requestedAccelerators, {
-        required bool requestedForceCpu,
-      }) => compiledModelFromBufferAuto(
-        bytes,
-        accelerators: requestedAccelerators,
-        precision: precision,
-        forceCpu: requestedForceCpu,
-        onGpuFallback: onGpuFallback,
-      );
-
-      var model = create(accelerators, requestedForceCpu: forceCpu);
-      var verification = verifyCompiledModel(bytes, model);
-      if (!verification.agrees &&
-          !forceCpu &&
-          accelerators.contains(Accelerator.gpu)) {
-        model.close();
-        onGpuFallback?.call(
-          StateError(
-            'CompiledModel GPU verification failed; retrying on CPU: '
-            '$verification',
-          ),
-        );
-        model = create(const {Accelerator.cpu}, requestedForceCpu: true);
-        verification = verifyCompiledModel(bytes, model);
-      }
-      if (!verification.agrees) {
-        model.close();
-        throw StateError(
-          'CompiledModel backend verification failed: $verification',
-        );
-      }
-      return model;
-    }
-
-    _release();
+    await _release();
+    final active = <Accelerator>{};
+    var onCpu = forceCpu;
     _compiledPool.initialize(
       poolSize: poolSize,
       inputFloats: inputSize * inputSize * 3,
-      create: createVerifiedModel,
+      create: () {
+        // Once one instance had to leave the GPU, the others go to the CPU too.
+        final created = createVerifiedCompiledModel(
+          bytes,
+          label: '$runtimeType',
+          accelerators: accelerators,
+          precision: precision,
+          forceCpu: onCpu,
+          onGpuFallback: onGpuFallback,
+        );
+        onCpu = created.onCpu;
+        active.addAll(created.model.accelerators);
+        return created.model;
+      },
     );
+    _activeAccelerators = active;
     _useCompiled = true;
   }
 
@@ -231,13 +222,20 @@ class LandmarkModelRunnerBase {
   }
 
   /// Releases native resources.
-  void dispose() => _release();
+  ///
+  /// A prediction that is still running keeps its interpreter until it ends;
+  /// use [disposeAsync] to wait for that.
+  void dispose() => unawaited(disposeAsync());
 
-  void _release() {
+  /// Releases native resources, and ends when all of them are released.
+  Future<void> disposeAsync() => _release();
+
+  Future<void> _release() {
     _useCompiled = false;
+    _activeAccelerators = null;
     _inputBuffers.clear();
     _outputBuffers.clear();
     _compiledPool.dispose();
-    _pool.dispose();
+    return _pool.dispose();
   }
 }

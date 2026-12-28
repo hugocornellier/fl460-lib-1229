@@ -87,6 +87,35 @@ class AnimalDetectorCore {
 
   bool _isInitialized = false;
 
+  /// Test-only: the stages whose CompiledModel the next initialization treats
+  /// as unusable, so that the Interpreter takes over: `'body detector'`,
+  /// `'species classifier'` and `'pose'`.
+  @visibleForTesting
+  static Set<String> debugRejectCompiledModels = const {};
+
+  static void _checkNotRejected(String stage) {
+    if (debugRejectCompiledModels.contains(stage)) {
+      throw StateError('rejected by a test');
+    }
+  }
+
+  /// See `AnimalDetector.activeAccelerator`.
+  String? get activeAccelerator {
+    final active = {
+      ...?_bodyDetector?.activeAccelerators,
+      ...?_classifier?.activeAccelerators,
+      ...?_poseEstimator?.activeAccelerators,
+    };
+    for (final accelerator in [
+      Accelerator.gpu,
+      Accelerator.npu,
+      Accelerator.cpu,
+    ]) {
+      if (active.contains(accelerator)) return accelerator.name;
+    }
+    return null;
+  }
+
   /// Creates an animal detector with the specified configuration.
   AnimalDetectorCore({
     this.poseModel = AnimalPoseModel.rtmpose,
@@ -198,6 +227,7 @@ class AnimalDetectorCore {
     _bodyDetector = AnimalBodyDetector();
     if (useCompiledModel) {
       try {
+        _checkNotRejected('body detector');
         await _bodyDetector!.initCompiledFromBuffer(
           bodyDetectorBytes,
           forceCpu: compiledForceCpu,
@@ -228,6 +258,7 @@ class AnimalDetectorCore {
     _classifier = SpeciesClassifier();
     if (useCompiledModel) {
       try {
+        _checkNotRejected('species classifier');
         await _classifier!.initCompiledFromBufferWithMapping(
           classifierBytes,
           speciesMappingJson,
@@ -262,6 +293,7 @@ class AnimalDetectorCore {
       _poseEstimator = BodyPoseEstimator(model: poseModel);
       if (useCompiledModel) {
         try {
+          _checkNotRejected('pose');
           await _poseEstimator!.initCompiledFromBuffer(
             poseModelBytes,
             forceCpu: compiledForceCpu,
