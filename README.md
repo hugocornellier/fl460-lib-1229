@@ -457,6 +457,25 @@ structure, so the pattern transfers directly between them. See the
 
 ## API
 
+### Detection methods
+
+Pick the method that matches the image you have. Each returns `Future<List<Animal>>`:
+
+| Image you have | Method |
+|----------------|--------|
+| Encoded bytes (JPEG, PNG, ...) | `detect(bytes)` |
+| A file | `detectFromFilepath(path)` |
+| An OpenCV `Mat` | `detectFromMat(mat)` |
+| Raw pixels | `detectFromMatBytes(bytes, width: w, height: h)` |
+| A `CameraImage` from the camera plugin | `detectFromCameraImage(image)`, see [Live Camera Detection](#live-camera-detection) |
+| A `CameraFrame` that you prepared yourself | `detectFromCameraFrame(frame)` |
+
+Raw pixels are 3-channel BGR, 8 bits per channel, without padding between rows. Pass `matType: 0` for 1-channel gray pixels or `matType: 24` for 4-channel BGRA.
+
+You can call these methods without waiting for the one before: the detector handles one image at a time, in order. `dispose()` lets the calls that are already running finish first.
+
+`isInitialized` (the same as `isReady`) tells whether the detector can be used. Calling `initialize()` on a detector that is ready starts it again with the new options. `AnimalDetector.modelVersion` holds the version of this package, and `AnimalDetector.modelVersionFor(...)` also names the models of a configuration. Save one of them next to stored results to see later that they come from an older version.
+
 ### Configuration Options
 
 The `AnimalDetector` constructor accepts several configuration options:
@@ -626,11 +645,7 @@ Future<List<Animal>> detectDecoded(
 ) async {
   final mat = imdecode(imageBytes, IMREAD_COLOR);
   try {
-    return await detector.detectFromMat(
-      mat,
-      imageWidth: mat.cols,
-      imageHeight: mat.rows,
-    );
+    return await detector.detectFromMat(mat);
   } finally {
     mat.dispose();
   }
@@ -683,9 +698,11 @@ final detector = await AnimalDetector.create();
 final gpuDetector = await AnimalDetector.create(useCompiledModel: true);
 ```
 
-Every compiled model is compared with a plain CPU Interpreter
-before it is used. A GPU model whose results differ is built again on the CPU. If
-that fails too, only that stage uses the Interpreter.
+Every compiled model is checked once when it loads: its output is compared with that of a plain CPU Interpreter. A GPU model whose output is wrong is built again for the CPU. If that fails too, or if the engine cannot run the model at all, only that model uses the Interpreter. Each step back prints one line to the log, and creating the detector does not fail because of it.
+
+A model that cannot be compared is used as it is, also with a line in the log.
+
+`detector.activeAccelerator` tells what you got: `'gpu'` when at least one model runs on the GPU, else `'npu'` or `'cpu'`. It is `null` when the Interpreter runs every model, and before the detector is ready.
 
 The example app starts live camera on CompiledModel and has a button that switches engines while it runs, so you can compare the two on your own device.
 
@@ -754,7 +771,8 @@ When there is no animal in the picture, `detect` returns an empty list. That is 
 | Exception | When |
 |-----------|------|
 | `AnimalModelException` | A model file could not be loaded. `file` and `reason` say which one and why, and `message` says what to do. All reasons are in [doc/models.md](doc/models.md#errors). |
-| `StateError` | A detection call before `initialize()`; an image that cannot be decoded, has a side under 2 pixels, or has one side over 400 times the other; an error in a model or in the image processing (the message holds the original error). |
+| `StateError` | A detection call before `initialize()`; an image that cannot be decoded, has a side under 2 pixels, or has one side over 400 times the other; raw pixels or a camera frame whose length does not match the size; an error in a model or in the image processing (the message holds the original error). |
+| `FileSystemException` | `detectFromFilepath` could not read the file. |
 | `ArgumentError` | A model file name or download option that does not exist or makes no sense. |
 
 ```dart
@@ -779,6 +797,10 @@ The model is not in your app's assets. Run `dart run animal_detection:download_m
 **`AnimalModelException` with reason `offline`, although the device is online**
 
 The app may not use the network. An Android release build needs the `INTERNET` permission, and a sandboxed macOS app needs the `com.apple.security.network.client` entitlement. [Platform notes](doc/models.md#platform-notes-for-runtime-downloads) has the exact lines.
+
+**Creating the detector takes long with CompiledModel**
+
+The engine prepares every model for the GPU of the device and checks it once. Create the detector once, early, and keep it. On native platforms the detector waits up to 120 seconds for its models before it gives up.
 
 **The camera preview is black, missing or upside down**
 
@@ -806,7 +828,7 @@ The Dart code in this package is Apache 2.0 (see [`LICENSE`](LICENSE)). The mode
 - **Non-commercial use only.** The SuperAnimal weights are licensed for academic, non-commercial purposes only, and that licence is non-transferable. The Dart code can be used commercially with detection and pose models you supply yourself. Commercial permission for the SuperAnimal models is not this package author's to give: contact Prof. Mackenzie W. Mathis (mackenzie@post.harvard.edu) or the EPFL Technology Transfer Office (tto@epfl.ch).
 - **SuperAnimal:** keep its copyright and licence notice, cite the paper in [Credits](#credits), and do not use the models to harm any animal deliberately (a condition of that licence).
 - **Species classifier (BSD-3-Clause):** reproduce the torchvision copyright notice, conditions and disclaimer.
-- [`NOTICE`](NOTICE) has the full texts. Show it with your app's licences.
+- [`NOTICE`](NOTICE) has the full texts. The package adds it to Flutter's licence page (`showLicensePage`, under "animal_detection models") the first time it loads a model. An app with its own licences screen should show the `NOTICE` there too.
 
 ## Credits
 
