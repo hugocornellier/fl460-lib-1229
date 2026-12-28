@@ -334,6 +334,7 @@ class AnimalDetectorCore {
   /// Detects animals in an OpenCV Mat image.
   ///
   /// Runs the pipeline: SSD detection -> classify -> optional pose estimation.
+  /// A BGR image is expected; a grayscale or BGRA image is converted first.
   ///
   /// Returns a list of [Animal] objects.
   ///
@@ -350,6 +351,19 @@ class AnimalDetectorCore {
     }
     checkImageSize(image.cols, image.rows);
 
+    final bgr = ImageUtils.toBgr(image);
+    try {
+      return await _detectBgr(bgr, imageWidth, imageHeight);
+    } finally {
+      if (!identical(bgr, image)) bgr.dispose();
+    }
+  }
+
+  Future<List<Animal>> _detectBgr(
+    cv.Mat image,
+    int imageWidth,
+    int imageHeight,
+  ) async {
     // Stage 1: SSD body detection
     final detections = await _bodyDetector!.detect(
       image,

@@ -251,7 +251,8 @@ class AnimalDetector {
 
   /// Detects animals from a pre-decoded OpenCV matrix.
   ///
-  /// The supplied matrix remains owned by the caller.
+  /// The supplied matrix remains owned by the caller. It is read as BGR; a
+  /// grayscale or BGRA matrix is converted in the worker.
   /// Accepts a non-continuous Mat, such as the view `mat.region(...)` returns.
   /// `Mat.data` ignores row stride, so such a Mat is packed into a continuous
   /// copy before its bytes are read; passing a cropped view is safe and needs
@@ -360,13 +361,17 @@ class AnimalDetector {
     Uint8List bytes,
   ) {
     final mat = cv.Mat.create(rows: rows, cols: cols, type: type);
-    try {
-      mat.data.setRange(0, bytes.length, bytes);
-      return mat;
-    } catch (_) {
+    final Uint8List pixels = mat.data;
+    if (pixels.length != bytes.length) {
+      final int expected = pixels.length;
       mat.dispose();
-      rethrow;
+      throw ArgumentError(
+        'bytes.length ${bytes.length} does not match a '
+        '$rows x $cols Mat of type $type ($expected bytes)',
+      );
     }
+    pixels.setAll(0, bytes);
+    return mat;
   }
 
   @pragma('vm:entry-point')

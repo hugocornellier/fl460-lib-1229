@@ -84,7 +84,10 @@ class EnsembleLandmarkModelBase {
     );
 
     final byteData384 = await rootBundle.load(bundledModelPath);
-    final bytes384 = byteData384.buffer.asUint8List();
+    final bytes384 = byteData384.buffer.asUint8List(
+      byteData384.offsetInBytes,
+      byteData384.lengthInBytes,
+    );
 
     await _initializeFromBytes(
       bytes256: bytes256,

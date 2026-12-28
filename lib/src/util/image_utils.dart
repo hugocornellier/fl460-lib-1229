@@ -6,6 +6,22 @@ import '../types.dart';
 
 /// Utility functions for image preprocessing using OpenCV.
 class ImageUtils {
+  /// Returns [image] as the 3-channel BGR image the models work on.
+  ///
+  /// A grayscale or BGRA image is converted into a new Mat, which the caller
+  /// must dispose. Any other image is returned as it is, so compare with
+  /// [identical] before disposing.
+  static cv.Mat toBgr(cv.Mat image) {
+    final int type = image.type.value;
+    if (type == cv.MatType.CV_8UC1.value) {
+      return cv.cvtColor(image, cv.COLOR_GRAY2BGR);
+    }
+    if (type == cv.MatType.CV_8UC4.value) {
+      return cv.cvtColor(image, cv.COLOR_BGRA2BGR);
+    }
+    return image;
+  }
+
   /// Rebuilds a [cv.Mat] from a backend-neutral packed camera-image layout.
   static cv.Mat matFromPackedLayout(
     PackedImageLayout layout,
