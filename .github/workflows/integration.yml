@@ -400,43 +400,55 @@ jobs:
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
           echo "SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
 
+      # Each attempt is bounded: the first one also does the cold Xcode build
+      # (up to 35 minutes in all), later ones build warm (up to 4 minutes). A
+      # hang fails here, long before the job limit.
       - name: Run integration tests on iOS simulator
         working-directory: example
+        timeout-minutes: 160
         run: |
           set +e
-          attempt_timeout=2400
-          max=5
-          # `flutter test` finds the app's VM service only through a line read
-          # from a simulator log stream it starts together with the launch, and
-          # waits for it with no timeout. If the stream connects after the app
-          # printed the line, the run stalls silently ("0 tests passed" after
-          # the attempt timeout). This xcrun stand-in holds the launch until
-          # the stream is connected (flutter_litert's scripts/ios_simulator_launch).
+          cold_build_timeout=2400
+          attempt_timeout=900
+          max=3
+          # flutter_tools finds the app's VM service only through a simulator
+          # log stream that it starts together with `simctl launch`, and waits
+          # for it with no timeout. An app that prints the URL before the
+          # stream connects leaves `flutter test` silent forever. This xcrun
+          # stand-in holds the launch until the stream is connected.
           launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
           export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
+          first=1
           for test_file in species_test.dart model_loading_integration_test.dart detect_error_test.dart overlapping_calls_test.dart detector_lifecycle_test.dart compiled_fallback_test.dart ensemble_compiled_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
-            echo "::group::iOS $test_file (attempt $attempt/$max)"
+            limit="$attempt_timeout"
+            [ "$first" -eq 1 ] && limit="$cold_build_timeout"
+            first=0
             rm -f "$IOS_LAUNCH_GATE_LOG"
-            PATH="$launch_gate:$PATH" python3 ../.github/scripts/integration_test.py --limit="$attempt_timeout" \
+            echo "::group::iOS integration tests: $test_file (attempt $attempt/$max, limit ${limit}s)"
+            PATH="$launch_gate:$PATH" python3 ../.github/scripts/integration_test.py --limit="$limit" \
               "integration_test/$test_file" \
               -d "$SIMULATOR_UDID" --timeout 600s
             rc=$?
             cat "$IOS_LAUNCH_GATE_LOG" 2>/dev/null
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "iOS integration tests passed on attempt $attempt"; ok=1; break; fi
-            if [ "$rc" -eq 1 ]; then echo "::error::iOS real test failure on attempt $attempt"; exit 1; fi
+            if [ "$rc" -eq 0 ]; then echo "iOS integration tests ($test_file) passed on attempt $attempt"; ok=1; break; fi
+            if [ "$rc" -eq 1 ]; then echo "::error::iOS real test failure in $test_file on attempt $attempt"; exit 1; fi
             # The app did not start, or died before its tests had finished.
-            echo "::warning::iOS attempt $attempt did not finish; retrying with a fresh simulator"
+            echo "::warning::iOS attempt $attempt of $test_file did not finish; retrying with a fresh simulator"
             if [ "$attempt" -lt "$max" ]; then
+              # The kill above reaches only flutter; a leftover xcodebuild
+              # keeps the build database locked for the retry.
+              pkill -9 xcodebuild 2>/dev/null || true
+              pkill -9 -f XCBBuildService 2>/dev/null || true
               xcrun simctl shutdown "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl erase "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl boot "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl bootstatus "$SIMULATOR_UDID" -b
             fi
           done
-          if [ "$ok" -ne 1 ]; then echo "::error::iOS $test_file failed after $max attempts"; exit 1; fi
+          if [ "$ok" -ne 1 ]; then echo "::error::iOS integration tests ($test_file) failed after $max attempts"; exit 1; fi
           done
 
   integration-android:
