@@ -101,10 +101,14 @@ class SpeciesClassifier extends SingleInterpreterModel {
   /// 224x224 internally. Returns (species, breed, confidence).
   Future<(String, String?, double)> classify(cv.Mat crop) async {
     final resized = cv.resize(crop, (inputSize, inputSize));
-
-    final Float32List target = usingCompiledModel ? compiledInput! : _flatInput;
-    ImageUtils.matToFloat32ImageNetSimd(resized, buffer: target);
-    resized.dispose();
+    try {
+      ImageUtils.matToFloat32ImageNetSimd(
+        resized,
+        buffer: usingCompiledModel ? compiledInput! : _flatInput,
+      );
+    } finally {
+      resized.dispose();
+    }
 
     final Float32List logits;
     if (usingCompiledModel) {

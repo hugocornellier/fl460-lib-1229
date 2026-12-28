@@ -90,11 +90,14 @@ class BodyPoseEstimator extends SingleInterpreterModel {
     final (padded, params) = ImageUtils.letterboxResize(crop, inputSize);
 
     // 2. ImageNet normalize (BGR->RGB with (x/255 - mean) / std).
-    ImageUtils.matToFloat32ImageNetSimd(
-      padded,
-      buffer: usingCompiledModel ? compiledInput! : _flatInput,
-    );
-    padded.dispose();
+    try {
+      ImageUtils.matToFloat32ImageNetSimd(
+        padded,
+        buffer: usingCompiledModel ? compiledInput! : _flatInput,
+      );
+    } finally {
+      padded.dispose();
+    }
 
     // 3. Run model and decode keypoints in 256px letterbox space.
     final List<({double x, double y, double confidence})> kps;

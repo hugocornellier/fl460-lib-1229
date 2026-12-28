@@ -227,36 +227,45 @@ class EnsembleLandmarkModelBase {
     cv.Mat crop384,
     CropMetadata meta,
   ) async {
-    final crop256 = cv.resize(crop384, (_size256, _size256));
-    final crop320 = cv.resize(crop384, (_size320, _size320));
-
     final tempMats = <cv.Mat>[];
-    final futures = <Future<List<double>>>[];
+    cv.Mat temp(cv.Mat mat) {
+      tempMats.add(mat);
+      return mat;
+    }
+
     final outputLen = numLandmarks * 2;
 
-    for (final (pool, crop, size) in [
-      (_pool256, crop256, _size256),
-      (_pool320, crop320, _size320),
-      (_pool384, crop384, _size384),
-    ]) {
-      for (final scale in _scales) {
-        final scaled = _scaleCrop(crop, scale, size);
-        if ((scale - 1.0).abs() >= 1e-6) tempMats.add(scaled);
+    try {
+      // Every input is made before the first run starts, so nothing can throw
+      // while runs that still read these Mats are on their way.
+      final crop256 = temp(cv.resize(crop384, (_size256, _size256)));
+      final crop320 = temp(cv.resize(crop384, (_size320, _size320)));
+      final inputs =
+          <({InterpreterPool? pool, int size, double scale, cv.Mat mat})>[];
+      for (final (pool, crop, size) in [
+        (_pool256, crop256, _size256),
+        (_pool320, crop320, _size320),
+        (_pool384, crop384, _size384),
+      ]) {
+        for (final scale in _scales) {
+          final scaled = _scaleCrop(crop, scale, size);
+          if (!identical(scaled, crop)) temp(scaled);
+          inputs.add((pool: pool, size: size, scale: scale, mat: scaled));
+        }
+      }
+      final flips = [for (final input in inputs) temp(cv.flip(input.mat, 1))];
 
-        futures.add(
+      // Future.wait completes only when every run has ended, also when one of
+      // them fails, so the Mats below are free to go after it.
+      final allPreds = await Future.wait([
+        for (final (i, (:pool, :size, :scale, :mat)) in inputs.indexed) ...[
           _runModelRaw(
             pool,
-            scaled,
+            mat,
             size,
             outputLen,
           ).then((raw) => _unscaleCoords(raw, scale)),
-        );
-
-        final flipped = cv.flip(scaled, 1);
-        tempMats.add(flipped);
-
-        futures.add(
-          _runModelRaw(pool, flipped, size, outputLen).then((raw) {
+          _runModelRaw(pool, flips[i], size, outputLen).then((raw) {
             final remapped = List<double>.filled(outputLen, 0.0);
             for (int i = 0; i < numLandmarks; i++) {
               final srcIdx = flipIndex[i];
@@ -265,12 +274,8 @@ class EnsembleLandmarkModelBase {
             }
             return _unscaleCoords(remapped, scale);
           }),
-        );
-      }
-    }
-
-    try {
-      final allPreds = await Future.wait(futures);
+        ],
+      ]);
 
       final coords = <(double, double)>[];
       for (int i = 0; i < numLandmarks; i++) {
@@ -293,8 +298,6 @@ class EnsembleLandmarkModelBase {
       for (final mat in tempMats) {
         mat.dispose();
       }
-      crop256.dispose();
-      crop320.dispose();
     }
   }
 
@@ -307,9 +310,11 @@ class EnsembleLandmarkModelBase {
       final offsetY = (inputSize - newH) ~/ 2;
       final offsetX = (inputSize - newW) ~/ 2;
       final cropped = crop.region(cv.Rect(offsetX, offsetY, newW, newH));
-      final resized = cv.resize(cropped, (inputSize, inputSize));
-      cropped.dispose();
-      return resized;
+      try {
+        return cv.resize(cropped, (inputSize, inputSize));
+      } finally {
+        cropped.dispose();
+      }
     } else {
       final padH = (inputSize * (scale - 1.0) / 2.0).round();
       final padW = (inputSize * (scale - 1.0) / 2.0).round();
@@ -321,9 +326,11 @@ class EnsembleLandmarkModelBase {
         padW,
         cv.BORDER_REFLECT_101,
       );
-      final resized = cv.resize(padded, (inputSize, inputSize));
-      padded.dispose();
-      return resized;
+      try {
+        return cv.resize(padded, (inputSize, inputSize));
+      } finally {
+        padded.dispose();
+      }
     }
   }
 

@@ -270,13 +270,18 @@ class AnimalDetector {
     // copy first; TransferableTypedData.fromList copies the bytes
     // synchronously, so the clone can be disposed immediately after.
     final cv.Mat src = image.isContinuous ? image : image.clone();
-    final result = await worker.sendRequest<List<dynamic>>('detectMat', {
-      'bytes': TransferableTypedData.fromList([src.data]),
-      'width': imageWidth,
-      'height': imageHeight,
-      'matType': src.type.value,
-    });
-    if (!identical(src, image)) src.dispose();
+    final Map<String, Object> fields;
+    try {
+      fields = {
+        'bytes': TransferableTypedData.fromList([src.data]),
+        'width': imageWidth,
+        'height': imageHeight,
+        'matType': src.type.value,
+      };
+    } finally {
+      if (!identical(src, image)) src.dispose();
+    }
+    final result = await worker.sendRequest<List<dynamic>>('detectMat', fields);
     return _deserializeAnimals(result);
   }
 
@@ -355,8 +360,13 @@ class AnimalDetector {
     Uint8List bytes,
   ) {
     final mat = cv.Mat.create(rows: rows, cols: cols, type: type);
-    mat.data.setRange(0, bytes.length, bytes);
-    return mat;
+    try {
+      mat.data.setRange(0, bytes.length, bytes);
+      return mat;
+    } catch (_) {
+      mat.dispose();
+      rethrow;
+    }
   }
 
   @pragma('vm:entry-point')

@@ -39,28 +39,21 @@ class ImageUtils {
         return mat;
       }
       final scale = maxDim / (mat.cols > mat.rows ? mat.cols : mat.rows);
-      final resized = cv.resize(mat, (
+      return cv.resize(mat, (
         (mat.cols * scale).toInt(),
         (mat.rows * scale).toInt(),
       ), interpolation: cv.INTER_LINEAR);
-      mat.dispose();
-      return resized;
     }
 
-    int? rotateFlag() => switch (plan.rotation) {
+    final int? rotateFlag = switch (plan.rotation) {
       CameraFrameRotation.cw90 => cv.ROTATE_90_CLOCKWISE,
       CameraFrameRotation.cw180 => cv.ROTATE_180,
       CameraFrameRotation.cw270 => cv.ROTATE_90_COUNTERCLOCKWISE,
       null => null,
     };
 
-    cv.Mat maybeRotate(cv.Mat mat) {
-      final flag = rotateFlag();
-      if (flag == null) return mat;
-      final rotated = cv.rotate(mat, flag);
-      mat.dispose();
-      return rotated;
-    }
+    cv.Mat maybeRotate(cv.Mat mat) =>
+        rotateFlag == null ? mat : cv.rotate(mat, rotateFlag);
 
     final cvtCode = switch (plan.conversion) {
       CameraFrameConversion.bgra2bgr => cv.COLOR_BGRA2BGR,
@@ -70,45 +63,40 @@ class ImageUtils {
       CameraFrameConversion.yuv2bgrI420 => cv.COLOR_YUV2BGR_I420,
     };
 
-    switch (plan.order) {
-      case CameraFrameDecodeOrder.resizeRotateThenColorConvert:
-        cv.Mat current = plan.hasStridePadding
-            ? source.region(
+    // Every Mat made on the way, in order. All but the result are disposed at
+    // the end, also when a step throws.
+    final steps = <cv.Mat>[source];
+    cv.Mat? result;
+    void step(cv.Mat Function(cv.Mat mat) op) {
+      final next = op(steps.last);
+      if (!identical(next, steps.last)) steps.add(next);
+    }
+
+    try {
+      switch (plan.order) {
+        case CameraFrameDecodeOrder.resizeRotateThenColorConvert:
+          if (plan.hasStridePadding) {
+            step(
+              (mat) => mat.region(
                 cv.Rect(0, 0, plan.visibleWidth, plan.visibleHeight),
-              )
-            : source;
+              ),
+            );
+          }
+          step(maybeResize);
+          step(maybeRotate);
+          step((mat) => cv.cvtColor(mat, cvtCode));
 
-        if (maxDim != null &&
-            (current.cols > maxDim || current.rows > maxDim)) {
-          final scale =
-              maxDim /
-              (current.cols > current.rows ? current.cols : current.rows);
-          final resized = cv.resize(current, (
-            (current.cols * scale).toInt(),
-            (current.rows * scale).toInt(),
-          ), interpolation: cv.INTER_LINEAR);
-          if (!identical(current, source)) current.dispose();
-          current = resized;
-        }
-
-        final flag = rotateFlag();
-        if (flag != null) {
-          final rotated = cv.rotate(current, flag);
-          if (!identical(current, source)) current.dispose();
-          current = rotated;
-        }
-
-        final bgr = cv.cvtColor(current, cvtCode);
-        if (!identical(current, source)) current.dispose();
-        source.dispose();
-        return bgr;
-
-      case CameraFrameDecodeOrder.colorConvertThenResizeRotate:
-        cv.Mat current = cv.cvtColor(source, cvtCode);
-        source.dispose();
-        current = maybeResize(current);
-        current = maybeRotate(current);
-        return current;
+        case CameraFrameDecodeOrder.colorConvertThenResizeRotate:
+          step((mat) => cv.cvtColor(mat, cvtCode));
+          step(maybeResize);
+          step(maybeRotate);
+      }
+      return result = steps.last;
+    } finally {
+      // Views before the Mat they look into.
+      for (final mat in steps.reversed) {
+        if (!identical(mat, result)) mat.dispose();
+      }
     }
   }
 
@@ -131,17 +119,20 @@ class ImageUtils {
     final newWidth = math.max(1, params.newWidth);
     final newHeight = math.max(1, params.newHeight);
     final resized = cv.resize(src, (newWidth, newHeight));
-    final padded = cv.copyMakeBorder(
-      resized,
-      params.padTop,
-      targetSize - newHeight - params.padTop,
-      params.padLeft,
-      targetSize - newWidth - params.padLeft,
-      cv.BORDER_CONSTANT,
-      value: cv.Scalar.black,
-    );
-    resized.dispose();
-    return (padded, params);
+    try {
+      final padded = cv.copyMakeBorder(
+        resized,
+        params.padTop,
+        targetSize - newHeight - params.padTop,
+        params.padLeft,
+        targetSize - newWidth - params.padLeft,
+        cv.BORDER_CONSTANT,
+        value: cv.Scalar.black,
+      );
+      return (padded, params);
+    } finally {
+      resized.dispose();
+    }
   }
 
   /// Crop [bbox] from [src] with [margin] fraction on each side, then resize to [targetSize]x[targetSize].
@@ -173,8 +164,12 @@ class ImageUtils {
     final int ih = (cy2 - cy1).toInt();
 
     final cropped = src.region(cv.Rect(ix1, iy1, iw, ih));
-    final resized = cv.resize(cropped, (targetSize, targetSize));
-    cropped.dispose();
+    final cv.Mat resized;
+    try {
+      resized = cv.resize(cropped, (targetSize, targetSize));
+    } finally {
+      cropped.dispose();
+    }
 
     return (
       resized,
@@ -207,16 +202,58 @@ class ImageUtils {
   /// allocation across frames. A new buffer is allocated when [buffer] is null
   /// or the wrong length. [mat] must be a continuous CV_8UC3 BGR image.
   static Float32List matToFloat32Simd(cv.Mat mat, {Float32List? buffer}) {
-    final int totalFloats = mat.rows * mat.cols * 3;
+    final cv.Mat f32 = _toRgbFloat(mat);
+    try {
+      return _copyFloats(f32, buffer);
+    } finally {
+      f32.dispose();
+    }
+  }
+
+  /// [mat] (BGR, 8 bits per channel) as an RGB `CV_32FC3` Mat in `[0, 1]`.
+  static cv.Mat _toRgbFloat(cv.Mat mat) {
     final cv.Mat rgb = cv.cvtColor(mat, cv.COLOR_BGR2RGB);
-    final cv.Mat f32 = rgb.convertTo(cv.MatType.CV_32FC3, alpha: 1.0 / 255.0);
-    rgb.dispose();
+    try {
+      return rgb.convertTo(cv.MatType.CV_32FC3, alpha: 1.0 / 255.0);
+    } finally {
+      rgb.dispose();
+    }
+  }
+
+  /// Copies the floats of [f32] (continuous `CV_32FC3`) into [buffer], or into
+  /// a new list when [buffer] is null or has the wrong length.
+  static Float32List _copyFloats(cv.Mat f32, Float32List? buffer) {
+    final int totalFloats = f32.rows * f32.cols * 3;
     final Float32List dst = (buffer != null && buffer.length == totalFloats)
         ? buffer
         : Float32List(totalFloats);
-    dst.setRange(0, totalFloats, f32.data.buffer.asFloat32List(0, totalFloats));
-    f32.dispose();
+    dst.setRange(0, totalFloats, Float32List.sublistView(f32.data));
     return dst;
+  }
+
+  /// Runs [op] on [mat] and a Mat of the same size filled with [r], [g], [b].
+  static cv.Mat _withRgbConstant(
+    cv.Mat mat,
+    cv.Mat Function(cv.Mat mat, cv.Mat constant) op,
+    double r,
+    double g,
+    double b,
+    double last,
+  ) {
+    final scalar = cv.Scalar(r, g, b, last);
+    cv.Mat? constant;
+    try {
+      constant = cv.Mat.fromScalar(
+        mat.rows,
+        mat.cols,
+        cv.MatType.CV_32FC3,
+        scalar,
+      );
+      return op(mat, constant);
+    } finally {
+      constant?.dispose();
+      scalar.dispose();
+    }
   }
 
   /// Convert BGR Mat to RGB Float32List with ImageNet normalization via
@@ -230,42 +267,34 @@ class ImageUtils {
     cv.Mat mat, {
     Float32List? buffer,
   }) {
-    final int totalFloats = mat.rows * mat.cols * 3;
-    final cv.Mat rgb = cv.cvtColor(mat, cv.COLOR_BGR2RGB);
     // convertTo applies one alpha/beta to every channel, so do the per-channel
     // affine with scaleAdd-style scalar ops, which are also vectorized.
-    final cv.Mat f32 = rgb.convertTo(cv.MatType.CV_32FC3, alpha: 1.0 / 255.0);
-    rgb.dispose();
-    final cv.Mat centered = cv.subtract(
-      f32,
-      cv.Mat.fromScalar(
-        f32.rows,
-        f32.cols,
-        cv.MatType.CV_32FC3,
-        cv.Scalar(imagenetMean[0], imagenetMean[1], imagenetMean[2], 0),
-      ),
-    );
-    f32.dispose();
-    final cv.Mat scaled = cv.divide(
-      centered,
-      cv.Mat.fromScalar(
-        centered.rows,
-        centered.cols,
-        cv.MatType.CV_32FC3,
-        cv.Scalar(imagenetStd[0], imagenetStd[1], imagenetStd[2], 1),
-      ),
-    );
-    centered.dispose();
-    final Float32List dst = (buffer != null && buffer.length == totalFloats)
-        ? buffer
-        : Float32List(totalFloats);
-    dst.setRange(
-      0,
-      totalFloats,
-      scaled.data.buffer.asFloat32List(0, totalFloats),
-    );
-    scaled.dispose();
-    return dst;
+    final cv.Mat f32 = _toRgbFloat(mat);
+    cv.Mat? centered;
+    cv.Mat? scaled;
+    try {
+      centered = _withRgbConstant(
+        f32,
+        (mat, mean) => cv.subtract(mat, mean),
+        imagenetMean[0],
+        imagenetMean[1],
+        imagenetMean[2],
+        0,
+      );
+      scaled = _withRgbConstant(
+        centered,
+        (mat, std) => cv.divide(mat, std),
+        imagenetStd[0],
+        imagenetStd[1],
+        imagenetStd[2],
+        1,
+      );
+      return _copyFloats(scaled, buffer);
+    } finally {
+      scaled?.dispose();
+      centered?.dispose();
+      f32.dispose();
+    }
   }
 
   /// Convert BGR Mat to RGB Float32List with ImageNet normalization.
@@ -298,9 +327,11 @@ class ImageUtils {
     int targetSize,
   ) {
     final (padded, params) = letterboxResize(src, targetSize);
-    final normalized = matToFloat32ImageNet(padded);
-    padded.dispose();
-    return (normalized, params);
+    try {
+      return (matToFloat32ImageNet(padded), params);
+    } finally {
+      padded.dispose();
+    }
   }
 
   /// Expands a bounding box by [margin] fraction on each side, clamped to image bounds.

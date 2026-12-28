@@ -150,11 +150,14 @@ class AnimalBodyDetector extends SingleInterpreterModel {
 
     // 1. Resize to 320x320 and apply ImageNet normalization (no letterbox).
     final resized = cv.resize(image, (inputSize, inputSize));
-    ImageUtils.matToFloat32ImageNetSimd(
-      resized,
-      buffer: usingCompiledModel ? compiledInput! : _flatInput,
-    );
-    resized.dispose();
+    try {
+      ImageUtils.matToFloat32ImageNetSimd(
+        resized,
+        buffer: usingCompiledModel ? compiledInput! : _flatInput,
+      );
+    } finally {
+      resized.dispose();
+    }
 
     // 2. Run inference. Both backends yield the same flat tensors: the
     // interpreter fills the preallocated buffers, CompiledModel returns

@@ -74,9 +74,14 @@ class FaceLocalizerModel extends SingleInterpreterModel {
   Future<BoundingBox?> detect(cv.Mat image) async {
     final (padded, params) = ImageUtils.letterboxResize(image, inputSize);
 
-    final Float32List target = usingCompiledModel ? compiledInput! : _flatInput;
-    ImageUtils.matToFloat32Simd(padded, buffer: target);
-    padded.dispose();
+    try {
+      ImageUtils.matToFloat32Simd(
+        padded,
+        buffer: usingCompiledModel ? compiledInput! : _flatInput,
+      );
+    } finally {
+      padded.dispose();
+    }
 
     final Float32List raw;
     if (usingCompiledModel) {
