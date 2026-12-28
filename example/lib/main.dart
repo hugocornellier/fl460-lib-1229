@@ -252,7 +252,6 @@ class _StillImageScreenState extends State<StillImageScreen> {
       _detector = AnimalDetector(
         poseModel: _poseModel,
         enablePose: _enablePose,
-        performanceConfig: PerformanceConfig.disabled,
       );
 
       // Models bundled with `dart run animal_detection:download_models` are
