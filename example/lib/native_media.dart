@@ -16,6 +16,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import 'camera_session.dart';
 import 'main.dart' show exampleModels;
 
 const Color _bodyColor = Color(0xFFFF9800);
@@ -212,6 +213,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
   static const double _mobileTopBarExtent = 84;
 
   CameraController? _cameraController;
+  late final CameraSession _cameraSession;
   List<CameraDescription> _availableCameras = const [];
   AnimalDetector? _detector;
   List<Animal> _animals = const [];
@@ -238,6 +240,14 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
   @override
   void initState() {
     super.initState();
+    _cameraSession = CameraSession(
+      open: _startController,
+      close: _stopController,
+      onError: (error) {
+        debugPrint('Camera restart failed: $error');
+        if (mounted) _showError('Error restarting camera: $error');
+      },
+    );
     _initCamera();
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       _accelerometerSub = accelerometerEventStream().listen((event) {
@@ -333,7 +343,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
         (value) => value.lensDirection == CameraLensDirection.front,
         orElse: () => cameras.first,
       );
-      await _startController(camera);
+      await _cameraSession.use(camera);
     } catch (error, stack) {
       debugPrint('Camera init failed: $error\n$stack');
       if (mounted) _showError('Error initializing camera: $error');
@@ -366,6 +376,27 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
     _streamStarted = true;
   }
 
+  Future<void> _stopController() async {
+    final previous = _cameraController;
+    final streaming = _streamStarted;
+    _streamStarted = false;
+    setState(() {
+      _cameraController = null;
+      _animals = const [];
+      _imageSize = null;
+      _resetInferenceStats();
+    });
+    if (previous == null) return;
+    if (streaming) {
+      try {
+        await previous.stopImageStream();
+      } catch (error) {
+        debugPrint('Stopping the camera stream failed: $error');
+      }
+    }
+    await previous.dispose();
+  }
+
   bool get _canSwitchCamera {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
     final front = _availableCameras.any(
@@ -385,21 +416,9 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
     final next = _availableCameras.firstWhere(
       (value) => value.lensDirection == target,
     );
-    final previous = _cameraController;
-    setState(() {
-      _isSwitchingCamera = true;
-      _cameraController = null;
-      _animals = const [];
-      _imageSize = null;
-      _resetInferenceStats();
-    });
+    setState(() => _isSwitchingCamera = true);
     try {
-      if (_streamStarted) {
-        await previous?.stopImageStream();
-        _streamStarted = false;
-      }
-      await previous?.dispose();
-      await _startController(next);
+      await _cameraSession.use(next);
     } catch (error) {
       if (mounted) _showError('Error switching camera: $error');
     } finally {
@@ -467,6 +486,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
   @override
   void dispose() {
     _accelerometerSub?.cancel();
+    _cameraSession.dispose();
     if (_streamStarted) _cameraController?.stopImageStream();
     _cameraController?.dispose();
     _detector?.dispose();
