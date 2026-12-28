@@ -15,6 +15,7 @@ jobs:
     name: Unit Tests (${{ matrix.flutter-channel }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +61,7 @@ jobs:
   integration-web:
     name: Model loading Web (stable)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 

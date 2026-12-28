@@ -15,6 +15,7 @@ jobs:
     name: Format & Analyze (${{ matrix.flutter-channel }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +57,7 @@ jobs:
     name: Build Android (${{ matrix.flutter-channel }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 90
     strategy:
       matrix:
         flutter-channel: [stable, beta]
@@ -169,6 +171,7 @@ jobs:
     name: Build iOS (${{ matrix.flutter-channel }})
     runs-on: macos-15
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 90
     strategy:
       matrix:
         flutter-channel: [stable]
@@ -263,6 +266,7 @@ jobs:
     name: Build macOS (${{ matrix.flutter-channel }})
     runs-on: macos-15
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 90
     strategy:
       matrix:
         flutter-channel: [stable]
@@ -346,6 +350,7 @@ jobs:
     name: Build Linux (${{ matrix.flutter-channel }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 90
     strategy:
       matrix:
         flutter-channel: [stable, beta]
@@ -449,6 +454,7 @@ jobs:
     name: Build Windows (${{ matrix.flutter-channel }})
     runs-on: windows-latest
     continue-on-error: ${{ matrix.flutter-channel == 'beta' }}
+    timeout-minutes: 90
     strategy:
       matrix:
         flutter-channel: [stable, beta]
