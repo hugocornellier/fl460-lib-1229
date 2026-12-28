@@ -191,13 +191,6 @@ jobs:
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
 
-      - name: Cache CocoaPods
-        uses: actions/cache@v6
-        with:
-          path: example/macos/Pods
-          key: pods-macos-${{ hashFiles('example/macos/Podfile.lock') }}
-          restore-keys: pods-macos-
-
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
