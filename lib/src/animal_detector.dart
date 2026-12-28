@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/services.dart';
@@ -296,6 +297,17 @@ class AnimalDetector {
     return _deserializeAnimals(result);
   }
 
+  /// Detects animals in an image file at [path].
+  ///
+  /// Convenience wrapper that reads the file and calls [detect].
+  ///
+  /// Throws a [StateError] if [initialize] has not been called successfully,
+  /// and a [FileSystemException] if the file cannot be read.
+  Future<List<Animal>> detectFromFilepath(String path) async {
+    _requireWorker();
+    return detect(await File(path).readAsBytes());
+  }
+
   /// Detects animals from a pre-decoded OpenCV matrix.
   ///
   /// The supplied matrix remains owned by the caller. It is read as BGR; a
@@ -305,14 +317,18 @@ class AnimalDetector {
   /// copy before its bytes are read; passing a cropped view is safe and needs
   /// no `.clone()` at the call site. The supplied Mat is left untouched.
   ///
+  /// [imageWidth] and [imageHeight] default to the size of [image]. There is no
+  /// need to pass them.
   Future<List<Animal>> detectFromMat(
     cv.Mat image, {
-    required int imageWidth,
-    required int imageHeight,
+    int? imageWidth,
+    int? imageHeight,
   }) async {
     final worker = _requireWorker();
     checkImageSize(image.cols, image.rows);
-    checkImageSize(imageWidth, imageHeight);
+    final int width = imageWidth ?? image.cols;
+    final int height = imageHeight ?? image.rows;
+    checkImageSize(width, height);
     // Mat.data ignores row stride, so a non-continuous Mat (e.g. an ROI view
     // from region()) would ship scrambled pixels. Pack it into a continuous
     // copy first; TransferableTypedData.fromList copies the bytes
@@ -322,14 +338,43 @@ class AnimalDetector {
     try {
       fields = {
         'bytes': TransferableTypedData.fromList([src.data]),
-        'width': imageWidth,
-        'height': imageHeight,
+        'width': width,
+        'height': height,
         'matType': src.type.value,
       };
     } finally {
       if (!identical(src, image)) src.dispose();
     }
     final result = await worker.sendRequest<List<dynamic>>('detectMat', fields);
+    return _deserializeAnimals(result);
+  }
+
+  /// Detects animals from raw pixel bytes, without an OpenCV matrix.
+  ///
+  /// The bytes are sent to the worker, which builds the matrix there.
+  ///
+  /// - [bytes]: the pixels, row after row without padding.
+  /// - [width] and [height]: the image size in pixels.
+  /// - [matType]: the OpenCV type of the pixels. The default, 16 (CV_8UC3), is
+  ///   BGR. 0 (CV_8UC1, grayscale) and 24 (CV_8UC4, BGRA) are accepted too.
+  ///
+  /// Throws a [StateError] when the detector is not initialized, when the length
+  /// of [bytes] does not match the size and type, or when the image is too small
+  /// or too thin.
+  Future<List<Animal>> detectFromMatBytes(
+    Uint8List bytes, {
+    required int width,
+    required int height,
+    int matType = 16,
+  }) async {
+    final worker = _requireWorker();
+    checkImageSize(width, height);
+    final result = await worker.sendRequest<List<dynamic>>('detectMat', {
+      'bytes': TransferableTypedData.fromList([bytes]),
+      'width': width,
+      'height': height,
+      'matType': matType,
+    });
     return _deserializeAnimals(result);
   }
 
