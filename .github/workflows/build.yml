@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The Flutter SDK is cached on Linux only. A macOS or Windows copy is about
+# 2 GB, saves about 30 seconds a job on macOS and nothing on Windows, and pushed
+# the OpenCV build (17 minutes on macOS) out of the repository's 10 GB cache.
 jobs:
   format-and-analyze:
     name: Format & Analyze (${{ matrix.flutter-channel }})
@@ -188,7 +191,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ matrix.flutter-channel }}
-          cache: true
+          cache: false
 
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
@@ -276,7 +279,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ matrix.flutter-channel }}
-          cache: true
+          cache: false
 
       - name: Install example dependencies
         run: flutter pub get
@@ -461,7 +464,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ matrix.flutter-channel }}
-          cache: true
+          cache: false
 
       # The example does not track its lockfile, so key the OpenCV build cache on
       # the dartcv4 release that pub actually resolved plus the example pubspec
