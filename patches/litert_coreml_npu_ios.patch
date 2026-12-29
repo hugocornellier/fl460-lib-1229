@@ -1,0 +1,239 @@
+diff --git a/tensorflow/lite/delegates/coreml/coreml_delegate.h b/tensorflow/lite/delegates/coreml/coreml_delegate.h
+index e964b83b..ec78d8a6 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_delegate.h
++++ b/tensorflow/lite/delegates/coreml/coreml_delegate.h
+@@ -60,6 +60,16 @@ typedef struct {
+ TfLiteDelegate* TfLiteCoreMlDelegateCreate(
+     const TfLiteCoreMlDelegateOptions* options);
+ 
++// flutter_litert-only entry point used by CompiledModel's NPU accelerator.
++// Unlike TfLiteCoreMlDelegateCreate, delegated Core ML models are configured
++// with MLComputeUnitsCPUAndNeuralEngine so Metal cannot execute them.
++TfLiteDelegate* FlutterTfLiteCoreMlNpuDelegateCreate(
++    const TfLiteCoreMlDelegateOptions* options);
++
++// Number of nodes claimed by the most recently created flutter_litert NPU
++// delegate on the current thread.
++int FlutterTfLiteCoreMlNpuGetLastDelegatedNodeCount(void);
++
+ // Do any needed cleanup and delete 'delegate'.
+ void TfLiteCoreMlDelegateDelete(TfLiteDelegate* delegate);
+ 
+diff --git a/tensorflow/lite/delegates/coreml/coreml_delegate.mm b/tensorflow/lite/delegates/coreml/coreml_delegate.mm
+index cb22fdaa..b7782d7a 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_delegate.mm
++++ b/tensorflow/lite/delegates/coreml/coreml_delegate.mm
+@@ -29,6 +29,10 @@
+ #include "tensorflow/lite/kernels/kernel_util.h"
+ #include "tensorflow/lite/minimal_logging.h"
+ 
++namespace {
++thread_local int g_flutter_litert_last_delegated_node_count = 0;
++}  // namespace
++
+ namespace tflite {
+ namespace {
+ constexpr int kMinNodesPerCoreMlDelegate = 2;
+@@ -155,8 +159,10 @@ bool IsNodeSupportedByDelegate(const TfLiteRegistration* registration, const TfL
+ 
+ class CoreMlDelegate : public TfLiteDelegate {
+  public:
+-  explicit CoreMlDelegate(const TfLiteCoreMlDelegateOptions* params)
+-      : params_(params != nullptr ? *params : TfLiteCoreMlDelegateOptions()) {
++  explicit CoreMlDelegate(const TfLiteCoreMlDelegateOptions* params,
++                          bool use_cpu_and_neural_engine)
++      : params_(params != nullptr ? *params : TfLiteCoreMlDelegateOptions()),
++        use_cpu_and_neural_engine_(use_cpu_and_neural_engine) {
+     {
+       if (@available(iOS 13.0, *)) {
+         if (params_.coreml_version != 2 && params_.coreml_version != 3) {
+@@ -187,11 +193,15 @@ explicit CoreMlDelegate(const TfLiteCoreMlDelegateOptions* params)
+   }
+ 
+   TfLiteCoreMlDelegateOptions* params() { return &params_; }
++  bool use_cpu_and_neural_engine() const {
++    return use_cpu_and_neural_engine_;
++  }
+ 
+   bool VerifyDelegate() { return true; }
+ 
+  private:
+   TfLiteCoreMlDelegateOptions params_;
++  bool use_cpu_and_neural_engine_;
+ };
+ 
+ TfLiteRegistration GetCoreMlKernelRegistration() {
+@@ -212,8 +222,12 @@ TfLiteRegistration GetCoreMlKernelRegistration() {
+   kernel_registration.init = [](TfLiteContext* context, const char* buffer,
+                                 size_t length) -> void* {
+     const auto* params = reinterpret_cast<const TfLiteDelegateParams*>(buffer);
+-    const auto* coreml_options = (reinterpret_cast<CoreMlDelegate*>(params->delegate))->params();
+-    CoreMlDelegateKernel* coreml_kernel = new CoreMlDelegateKernel(coreml_options->coreml_version);
++    auto* coreml_delegate =
++        reinterpret_cast<CoreMlDelegate*>(params->delegate);
++    const auto* coreml_options = coreml_delegate->params();
++    CoreMlDelegateKernel* coreml_kernel = new CoreMlDelegateKernel(
++        coreml_options->coreml_version,
++        coreml_delegate->use_cpu_and_neural_engine());
+     if (coreml_kernel->Init(context, params) != kTfLiteOk) {
+       delete coreml_kernel;
+       return nullptr;
+@@ -241,7 +255,8 @@ TfLiteRegistration GetCoreMlKernelRegistration() {
+ }
+ 
+ TfLiteStatus DelegatePrepare(TfLiteContext* context, TfLiteDelegate* delegate) {
+-  const auto* params = reinterpret_cast<TfLiteCoreMlDelegateOptions*>(delegate->data_);
++  auto* coreml_delegate = static_cast<CoreMlDelegate*>(delegate);
++  const auto* params = coreml_delegate->params();
+ 
+   delegates::IsNodeSupportedFn node_supported_fn = [=](TfLiteContext* context, TfLiteNode* node,
+                                                        TfLiteRegistration* registration,
+@@ -264,12 +279,20 @@ TfLiteStatus DelegatePrepare(TfLiteContext* context, TfLiteDelegate* delegate) {
+                   "with %d partitions.\n",
+                   delegated_nodes.size(), partition_helper.num_total_nodes(),
+                   partition_helper.num_partitions());
+-  return context->ReplaceNodeSubsetsWithDelegateKernels(
++  const TfLiteStatus status = context->ReplaceNodeSubsetsWithDelegateKernels(
+       context, GetCoreMlKernelRegistration(), BuildTfLiteArray(delegated_nodes).get(), delegate);
++  if (status == kTfLiteOk &&
++      coreml_delegate->use_cpu_and_neural_engine()) {
++    g_flutter_litert_last_delegated_node_count += delegated_nodes.size();
++  }
++  return status;
+ }
+ 
+-TfLiteDelegate* CreateCoreMlDelegate(const TfLiteCoreMlDelegateOptions* options) {
+-  TfLiteDelegate* delegate = new CoreMlDelegate(options);
++TfLiteDelegate* CreateCoreMlDelegate(
++    const TfLiteCoreMlDelegateOptions* options,
++    bool use_cpu_and_neural_engine = false) {
++  TfLiteDelegate* delegate =
++      new CoreMlDelegate(options, use_cpu_and_neural_engine);
+   if (!static_cast<CoreMlDelegate*>(delegate)->VerifyDelegate()) {
+     delete delegate;
+     return nullptr;
+@@ -334,6 +357,28 @@ bool IsNeuralEngineAvailable() {
+ 
+ }  // namespace
+ 
++TfLiteDelegate* FlutterTfLiteCoreMlNpuDelegateCreate(
++    const TfLiteCoreMlDelegateOptions* options) {
++  g_flutter_litert_last_delegated_node_count = 0;
++  if (@available(iOS 16.0, *)) {
++    if (options->enabled_devices ==
++            TfLiteCoreMlDelegateDevicesWithNeuralEngine &&
++        !IsNeuralEngineAvailable()) {
++      NSLog(@"This device does not have Neural Engine, so the flutter_litert "
++             "Core ML NPU delegate will not be enabled.");
++      return nullptr;
++    }
++    return tflite::CreateCoreMlDelegate(
++        options, /*use_cpu_and_neural_engine=*/true);
++  }
++  NSLog(@"The flutter_litert Core ML NPU delegate requires iOS 16.0 or newer.");
++  return nullptr;
++}
++
++int FlutterTfLiteCoreMlNpuGetLastDelegatedNodeCount(void) {
++  return g_flutter_litert_last_delegated_node_count;
++}
++
+ TfLiteDelegate* TfLiteCoreMlDelegateCreate(const TfLiteCoreMlDelegateOptions* options) {
+   if (@available(iOS 12.0, macOS 10.13, *)) {
+     if (options->enabled_devices == TfLiteCoreMlDelegateDevicesWithNeuralEngine &&
+diff --git a/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.h b/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.h
+index a060f582..5178583b 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.h
++++ b/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.h
+@@ -31,8 +31,10 @@ namespace coreml {
+ // implements Init/Prepare/Invoke as TFLite kernel nodes.
+ class CoreMlDelegateKernel {
+  public:
+-  explicit CoreMlDelegateKernel(int coreml_version)
+-      : coreml_version_(coreml_version) {}
++  explicit CoreMlDelegateKernel(int coreml_version,
++                                bool use_cpu_and_neural_engine = false)
++      : coreml_version_(coreml_version),
++        use_cpu_and_neural_engine_(use_cpu_and_neural_engine) {}
+ 
+   CoreMlDelegateKernel(const CoreMlDelegateKernel&) = delete;
+   CoreMlDelegateKernel& operator=(const CoreMlDelegateKernel&) = delete;
+@@ -58,6 +60,7 @@ class CoreMlDelegateKernel {
+   TfLiteStatus AddOutputTensors(const TfLiteIntArray* output_tensors,
+                                 TfLiteContext* context);
+ 
++  bool use_cpu_and_neural_engine_;
+   // Adds the input tensors to the model generated.
+   void AddInputTensors(const TfLiteIntArray* input_tensors,
+                        TfLiteContext* context);
+diff --git a/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.mm b/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.mm
+index 6ec9fe8a..3b3fc1a3 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.mm
++++ b/tensorflow/lite/delegates/coreml/coreml_delegate_kernel.mm
+@@ -75,7 +75,8 @@ TfLiteStatus TransposeToHWC(const float* chw, float* hwc, const TfLiteIntArray*
+       TF_LITE_KERNEL_LOG(context, "Failed to save model.");
+       return kTfLiteError;
+     }
+-    if (![executor_ build:model_url]) {
++    if (![executor_ build:model_url
++        useCpuAndNeuralEngine:use_cpu_and_neural_engine_]) {
+       TF_LITE_KERNEL_LOG(context, "Failed to compile and save model.");
+       return kTfLiteError;
+     }
+diff --git a/tensorflow/lite/delegates/coreml/coreml_executor.h b/tensorflow/lite/delegates/coreml/coreml_executor.h
+index ce3b4945..3220a69f 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_executor.h
++++ b/tensorflow/lite/delegates/coreml/coreml_executor.h
+@@ -38,6 +38,8 @@ struct TensorData {
+ 
+ - (NSURL*)saveModel:(CoreML::Specification::Model*)model API_AVAILABLE(ios(11));
+ - (bool)build:(NSURL*)modelUrl API_AVAILABLE(ios(11));
++- (bool)build:(NSURL*)modelUrl
++    useCpuAndNeuralEngine:(bool)useCpuAndNeuralEngine API_AVAILABLE(ios(11));
+ 
+ - (bool)cleanup;
+ 
+diff --git a/tensorflow/lite/delegates/coreml/coreml_executor.mm b/tensorflow/lite/delegates/coreml/coreml_executor.mm
+index 8cc7b716..5581babf 100644
+--- a/tensorflow/lite/delegates/coreml/coreml_executor.mm
++++ b/tensorflow/lite/delegates/coreml/coreml_executor.mm
+@@ -212,6 +212,11 @@ - (NSURL*)saveModel:(CoreML::Specification::Model*)model {
+ }
+ 
+ - (bool)build:(NSURL*)modelUrl {
++  return [self build:modelUrl useCpuAndNeuralEngine:false];
++}
++
++- (bool)build:(NSURL*)modelUrl
++    useCpuAndNeuralEngine:(bool)useCpuAndNeuralEngine {
+   NSError* error = nil;
+   NSURL* compileUrl = [MLModel compileModelAtURL:modelUrl error:&error];
+   if (error != nil) {
+@@ -223,7 +228,17 @@ - (bool)build:(NSURL*)modelUrl {
+ 
+   if (@available(iOS 12.0, *)) {
+     MLModelConfiguration* config = [[MLModelConfiguration alloc] init];
+-    config.computeUnits = MLComputeUnitsAll;
++    if (useCpuAndNeuralEngine) {
++      if (@available(iOS 16.0, *)) {
++        config.computeUnits = MLComputeUnitsCPUAndNeuralEngine;
++      } else {
++        NSLog(@"CPU and Neural Engine Core ML execution requires iOS 16.0 "
++               "or newer.");
++        return NO;
++      }
++    } else {
++      config.computeUnits = MLComputeUnitsAll;
++    }
+     _model = [MLModel modelWithContentsOfURL:compileUrl configuration:config error:&error];
+   } else {
+     _model = [MLModel modelWithContentsOfURL:compileUrl error:&error];
+diff --git a/tensorflow/lite/ios/allowlist_TensorFlowLiteCCoreML.txt b/tensorflow/lite/ios/allowlist_TensorFlowLiteCCoreML.txt
+index 817b4a7f..a351c596 100644
+--- a/tensorflow/lite/ios/allowlist_TensorFlowLiteCCoreML.txt
++++ b/tensorflow/lite/ios/allowlist_TensorFlowLiteCCoreML.txt
+@@ -1,2 +1,4 @@
++_FlutterTfLiteCoreMlNpuDelegateCreate
++_FlutterTfLiteCoreMlNpuGetLastDelegatedNodeCount
+ _TfLiteCoreMlDelegateCreate
+ _TfLiteCoreMlDelegateDelete
