@@ -3,7 +3,6 @@ import 'dart:math' as math;
 /// Numerically stable softmax confidence at a specific index.
 ///
 /// Returns the softmax probability at [peakIndex] from [logits].
-/// Used by body pose estimator for keypoint confidence.
 double softmaxConfidence(List<double> logits, int peakIndex) {
   double maxLogit = logits[0];
   for (int i = 1; i < logits.length; i++) {

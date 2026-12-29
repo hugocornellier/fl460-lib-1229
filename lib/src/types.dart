@@ -119,7 +119,10 @@ class AnimalPoseLandmark {
   /// Y coordinate in pixels
   final double y;
 
-  /// Model confidence for this keypoint (0.0 to 1.0)
+  /// Model confidence for this keypoint (0.0 to 1.0).
+  ///
+  /// A point that is hidden or outside the photo still gets a position, with a
+  /// low confidence. Skipping points under about 0.3 to 0.5 is a good start.
   final double confidence;
 
   /// Creates a body pose landmark with 2D coordinates and confidence.

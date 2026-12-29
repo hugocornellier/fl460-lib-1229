@@ -12,6 +12,11 @@
   by tens of pixels. The RTMPose model gives wrong output on Metal and Core ML,
   so it now runs on XNNPACK on iOS and macOS. `posePerformanceConfig` still
   overrides it.
+* Fixed: with the default pose model (RTMPose), the `confidence` of the body pose
+  points was always almost zero (about 0.00001). It is now a real score from 0 to
+  1, high for clear points and low for hidden ones. An app that filters on this
+  value needs a new threshold: 0.3 to 0.5 is a good start. The point positions do
+  not change.
 * With CompiledModel, every model is checked against the CPU Interpreter when it
   loads. A model that gives wrong output on the GPU falls back to the CPU, then
   to the Interpreter, for that stage only.

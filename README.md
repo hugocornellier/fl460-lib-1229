@@ -588,6 +588,10 @@ if (animal.pose != null) {
 }
 ```
 
+Every point has a `confidence` from 0 to 1. A point that is hidden or outside the
+photo still gets a position, with a low confidence, so skip the points under about
+0.3 to 0.5 when you draw them.
+
 #### Drawing the Skeleton
 
 Use the `animalPoseConnections` constant to draw skeleton lines between connected keypoints:

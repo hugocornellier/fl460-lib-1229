@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:opencv_dart/opencv_dart.dart' as cv;
 import '../types.dart';
 import '../util/image_utils.dart';
-import '../util/math_utils.dart';
 import '../util/input_shape.dart';
 import 'single_interpreter_model.dart';
 
@@ -185,10 +185,10 @@ class BodyPoseEstimator extends SingleInterpreterModel {
       final double xPixel = xArgmax / _simccSplitRatio;
       final double yPixel = yArgmax / _simccSplitRatio;
 
-      // softmax confidence = max(softmax(simcc_x[kp])) * max(softmax(simcc_y[kp]))
-      final double xConf = softmaxConfidence(xRow, xArgmax);
-      final double yConf = softmaxConfidence(yRow, yArgmax);
-      final double confidence = xConf * yConf;
+      // The lower of the two peaks, as in MMPose's get_simcc_maximum. The peaks
+      // are already scores of about 0 to 1, so they need no softmax: over 512
+      // bins it would make every confidence almost zero.
+      final double confidence = math.min(xMax, yMax).clamp(0.0, 1.0);
 
       result.add((x: xPixel, y: yPixel, confidence: confidence));
     }
@@ -230,7 +230,9 @@ class BodyPoseEstimator extends SingleInterpreterModel {
       final double xPixel = bestCol * scale;
       final double yPixel = bestRow * scale;
 
-      result.add((x: xPixel, y: yPixel, confidence: bestVal));
+      // The peak can go slightly over 1.
+      final double confidence = bestVal.clamp(0.0, 1.0);
+      result.add((x: xPixel, y: yPixel, confidence: confidence));
     }
     return result;
   }

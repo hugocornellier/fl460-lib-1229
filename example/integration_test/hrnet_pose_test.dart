@@ -72,8 +72,8 @@ void main() {
     // catch scattering, not to pin agreement.
     final tol = 0.15 * math.max(w, h);
 
-    // Confidence is NOT comparable between the two models: rtmpose reports a
-    // product of softmax maxima, hrnet reports a raw heatmap activation. So
+    // Confidence is NOT comparable between the two models: rtmpose reports the
+    // lower of its x and y peaks, hrnet reports its heatmap peak. So
     // compare geometry only, and use the median rather than the worst distance
     // so a few genuinely uncertain keypoints (occluded tail, far leg) cannot
     // fail the run while real scattering still does.
