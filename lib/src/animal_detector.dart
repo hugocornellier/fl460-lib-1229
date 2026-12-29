@@ -60,7 +60,7 @@ class _AnimalIsolateStartupData {
 /// hand detection packages.
 class AnimalDetector {
   // The version in pubspec.yaml. A unit test compares the two.
-  static const String _packageVersion = '5.0.3';
+  static const String _packageVersion = '5.1.0';
   static const String _pipelineVersion = 'pipeline_v1';
 
   /// Version key for the default animal detection pipeline.

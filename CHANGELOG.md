@@ -1,3 +1,38 @@
+## 5.1.0
+
+* Behaviour change: `detect()` now throws when a model fails, instead of
+  returning an empty list. An app that runs it over many images needs a
+  `try`/`catch` around each call. An empty list now always means that no animals
+  were found, and the detector can still be used after an error.
+* An image that cannot be decoded, or is too small or too thin (a side under 2
+  pixels, or a long side over 400 times the short side), now throws a
+  `StateError` with a clear message. Some of these returned an empty list
+  before, and some ended the app on Linux with Flutter 3.50.
+* With CompiledModel, every model is checked against the CPU Interpreter when it
+  loads. A model that gives wrong output on the GPU falls back to the CPU, then
+  to the Interpreter, for that stage only.
+* New: `detectFromFilepath`, `detectFromMatBytes` and `activeAccelerator`, and
+  `CoverFitTransform` is exported. Also `modelVersion` and `modelVersionFor`.
+* `initialize()` on a ready detector now restarts it with the new options, and
+  `dispose()` lets the calls made before it finish.
+* A failed load closes every model it had opened, and the detector can be
+  initialized again.
+* Grayscale and BGRA images are accepted. Raw pixels of the wrong length are
+  refused with both numbers in the message.
+* `detectFromMat` reads the image size from the Mat.
+* The model licences are shown on the app's licence page. The README and the
+  package description now say that the models are for non-commercial use only.
+* Depends on `flutter_litert` ^4.6.0. With `useCompiledModel: true`, a disposed
+  detector now gives its GPU memory back (on Windows about 180 MB was lost each
+  time), and a Windows PC without a GPU runs the models on the CPU.
+* README rewritten: complete quick start and live camera samples, and sections
+  on platforms, errors and troubleshooting. Speed claims without a measured
+  source are gone.
+* Example: the camera is released when the app goes to the background and
+  reopened when it returns, the top bar stays upright when the screen rotates,
+  and the front camera is no longer upside down in landscape on iOS 17 and later
+  (`camera` is pinned to 0.12.1 until that is fixed).
+
 ## 5.0.3
 
 * Requires dartcv4 2.3.3 or newer, which fixes a rare random crash in OpenCV

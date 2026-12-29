@@ -1,6 +1,6 @@
 name: animal_detection
 description: "On-device animal detection, species and body pose with LiteRT models. Non-commercial use only: the SuperAnimal models are licensed for academic, non-commercial use."
-version: 5.0.3
+version: 5.1.0
 repository: https://github.com/hugocornellier/animal_detection
 issue_tracker: https://github.com/hugocornellier/animal_detection/issues
 
