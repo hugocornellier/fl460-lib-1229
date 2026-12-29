@@ -6,7 +6,6 @@ import 'package:animal_detection/animal_detection.dart';
 import 'package:camera/camera.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_litert/flutter_litert.dart' show CoverFitTransform;
 // material.dart is deprecated from Flutter 3.50 (package:material_ui replaces it).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
