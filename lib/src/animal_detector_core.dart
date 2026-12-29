@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_litert/native.dart' show Accelerator, Precision;
@@ -50,8 +52,9 @@ class AnimalDetectorCore {
 
   /// Optional override of [performanceConfig] for the body pose stage alone.
   ///
-  /// Null means the pose stage uses [performanceConfig], which is the previous
-  /// and still the default behaviour.
+  /// Null means the pose stage uses [performanceConfig], with one exception: on
+  /// iOS and macOS, [AnimalPoseModel.rtmpose] runs on XNNPACK in place of Metal
+  /// or Core ML, which both compute wrong keypoints for it.
   ///
   /// The best delegate differs per stage, and a single pipeline-wide mode cannot
   /// express that. Measured on macOS arm64 (M4 Max) with flutter_litert 3.7.0,
@@ -73,7 +76,8 @@ class AnimalDetectorCore {
   ///
   /// [AnimalPoseModel.rtmpose], the default, should NOT be routed to the GPU: it
   /// is slower there and its output deviates by 2.6e-01, which is corruption
-  /// rather than fp16 rounding.
+  /// rather than fp16 rounding. An iPhone 15 Pro shows the same: Metal and Core
+  /// ML give wrong output, XNNPACK is right and takes 13 ms against 23 on Metal.
   ///
   /// Only macOS has been measured. iOS resolves Metal from a different binary,
   /// and Android has had no Interpreter GPU delegate since flutter_litert 4.0.0
@@ -82,8 +86,24 @@ class AnimalDetectorCore {
   final PerformanceConfig? posePerformanceConfig;
 
   /// The config the pose stage actually runs with.
-  PerformanceConfig get effectivePoseConfig =>
-      posePerformanceConfig ?? performanceConfig;
+  ///
+  /// Auto mode resolves to Metal on iOS, where RTMPose then puts the keypoints
+  /// in the wrong place, so that model asks for XNNPACK on Apple platforms. A
+  /// GPU or Core ML [posePerformanceConfig] is still used as given.
+  PerformanceConfig get effectivePoseConfig {
+    final config = posePerformanceConfig ?? performanceConfig;
+    final bool replace = switch (config.mode) {
+      PerformanceMode.auto => true,
+      PerformanceMode.gpu ||
+      PerformanceMode.coreml => posePerformanceConfig == null,
+      PerformanceMode.xnnpack || PerformanceMode.disabled => false,
+    };
+    return replace &&
+            poseModel == AnimalPoseModel.rtmpose &&
+            (Platform.isIOS || Platform.isMacOS)
+        ? PerformanceConfig.xnnpack(numThreads: config.numThreads)
+        : config;
+  }
 
   bool _isInitialized = false;
 

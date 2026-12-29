@@ -144,6 +144,10 @@ class AnimalDetector {
   final PerformanceConfig performanceConfig;
 
   /// Optional Interpreter configuration for the pose stage alone.
+  ///
+  /// Null means [performanceConfig], except that [AnimalPoseModel.rtmpose] runs
+  /// on XNNPACK on iOS and macOS in place of Metal or Core ML, which both give
+  /// wrong keypoints for that model.
   final PerformanceConfig? posePerformanceConfig;
 
   _AnimalDetectorWorker? _worker;

@@ -497,7 +497,7 @@ final detector = AnimalDetector(
 | `cropMargin` | `double` | `0.20` | Margin around detected body crop (0.0-1.0) |
 | `detThreshold` | `double` | `0.5` | SSD detection score threshold (0.0-1.0) |
 | `performanceConfig` | `PerformanceConfig` | `auto` | Interpreter configuration of the detector and the classifier |
-| `posePerformanceConfig` | `PerformanceConfig?` | `performanceConfig` | Interpreter configuration of the pose model |
+| `posePerformanceConfig` | `PerformanceConfig?` | `performanceConfig`; XNNPACK for RTMPose on Apple devices | Interpreter configuration of the pose model |
 
 `AnimalDetector.create()` takes all of these. It takes these options as well, and so does `initialize()`:
 
@@ -688,7 +688,7 @@ On Android, iOS, macOS, Windows and Linux, `AnimalDetector` runs on one of two L
 | macOS | CPU (XNNPACK) | GPU (Metal) | GPU |
 | Windows, Linux | CPU (XNNPACK) | CPU | GPU |
 
-A device or emulator without a usable GPU runs on the CPU.
+A device or emulator without a usable GPU runs on the CPU. On iOS and macOS the Interpreter always runs the RTMPose body pose model on the CPU, because Metal gives wrong points for it.
 
 ```dart
 // The default: Interpreter.

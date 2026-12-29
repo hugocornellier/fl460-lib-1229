@@ -8,6 +8,10 @@
   pixels, or a long side over 400 times the short side), now throws a
   `StateError` with a clear message. Some of these returned an empty list
   before, and some ended the app on Linux with Flutter 3.50.
+* Fixed: with the default settings, the body pose points were wrong on iOS, often
+  by tens of pixels. The RTMPose model gives wrong output on Metal and Core ML,
+  so it now runs on XNNPACK on iOS and macOS. `posePerformanceConfig` still
+  overrides it.
 * With CompiledModel, every model is checked against the CPU Interpreter when it
   loads. A model that gives wrong output on the GPU falls back to the CPU, then
   to the Interpreter, for that stage only.
