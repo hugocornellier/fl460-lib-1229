@@ -68,21 +68,20 @@ class AnimalDetectorCore {
   /// | hrnet_w32 | 67.14 ms | 13.88 ms, output agrees to 1.2e-06 |
   ///
   /// So [AnimalPoseModel.hrnet] is 4.8x faster on the GPU delegate with matching
-  /// output, while every other stage is slower there or fails outright. Setting
-  /// [performanceConfig] to [PerformanceMode.gpu] pipeline-wide would throw
-  /// during [initialize], because the species classifier cannot build a GPU
-  /// interpreter. This override is the way to collect the HRNet win without
-  /// affecting the other stages.
+  /// output, while every other stage was slower there or failed. With
+  /// flutter_litert 4.6.0 the species classifier no longer fails:
+  /// [PerformanceMode.gpu] in [performanceConfig] works for the whole pipeline
+  /// on iOS and macOS. This override is still the way to collect the HRNet win
+  /// without slowing down the other stages.
   ///
   /// [AnimalPoseModel.rtmpose], the default, should NOT be routed to the GPU: it
   /// is slower there and its output deviates by 2.6e-01, which is corruption
   /// rather than fp16 rounding. An iPhone 15 Pro shows the same: Metal and Core
   /// ML give wrong output, XNNPACK is right and takes 13 ms against 23 on Metal.
   ///
-  /// Only macOS has been measured. iOS resolves Metal from a different binary,
-  /// and Android has had no Interpreter GPU delegate since flutter_litert 4.0.0
-  /// ([PerformanceConfig.gpu] runs XNNPACK there), so verify on device before
-  /// setting this in production.
+  /// The HRNet times are from macOS only, so measure on your own device before
+  /// setting this in production. Android has had no Interpreter GPU delegate
+  /// since flutter_litert 4.0.0: [PerformanceConfig.gpu] runs XNNPACK there.
   final PerformanceConfig? posePerformanceConfig;
 
   /// The config the pose stage actually runs with.
