@@ -1,6 +1,6 @@
 """Writes the three tiny landmark models for ensemble_compiled_test.dart.
 
-    pip install tensorflow-cpu
+    pip install tensorflow-cpu "numpy<2.6"
     python3 integration_test/make_ensemble_models.py integration_test/test_images
 
 Run it from the example's directory. The package ships no ensemble models of its

@@ -153,7 +153,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/tf"
           for try in 1 2 3; do
-            "$RUNNER_TEMP/tf/bin/pip" install -q tensorflow-cpu && break
+            "$RUNNER_TEMP/tf/bin/pip" install -q tensorflow-cpu "numpy<2.6" && break
             if [ "$try" -eq 3 ]; then echo "::error::pip install tensorflow-cpu failed 3 times"; exit 1; fi
             echo "::warning::pip install attempt $try failed; retrying in 30 s"
             sleep 30
